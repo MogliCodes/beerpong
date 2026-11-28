@@ -1,5 +1,7 @@
 # build output, recreate with ./build.sh
 app.bundle.js
+version.json
+_site/
 
 # screenshots from automated checks
 shots/

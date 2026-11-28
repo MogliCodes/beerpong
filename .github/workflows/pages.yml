@@ -22,14 +22,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Bundle app
-        run: ESBUILD="npx --yes esbuild@0.28.2" ./build.sh
-      - name: Assemble site
-        # Only what the browser loads, no build script or repo metadata.
-        run: |
-          mkdir _site
-          cp -R index.html app.bundle.js manifest.webmanifest sw.js icons vendor v1-2d site _site/
-          touch _site/.nojekyll
+      - name: Build and assemble site
+        # Bundle, version.json and the deployable files in _site; the version id
+        # (commit hash plus commit time) is stamped into sw.js and index.html (D-16).
+        run: ESBUILD="npx --yes esbuild@0.28.2" ./build.sh _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

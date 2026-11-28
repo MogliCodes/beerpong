@@ -33,6 +33,8 @@ let myName = tidyName(ls.get('name', ''));
 let G = null;                                    // shared room state, owned by the host
 const L = { mode: null, code: null, status: '', ui: {}, playRound: 0, doneHits: null, inGame: false, solo: false };
 let pendingRender = false;
+// Set by build.sh (D-16); 'dev' when menu.js runs without the build.
+const APP_VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
 
 /* ---------- network ---------- */
 const USE_BC = Q.get('net') === 'bc';
@@ -425,7 +427,7 @@ Game.onAbort = () => {
 /* ---------- rendering ---------- */
 function isTyping() { const a = document.activeElement; return a && app.contains(a) && a.tagName === 'INPUT'; }
 function scheduleRender() { if (isTyping()) { pendingRender = true; return; } render(); }
-document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender && !isTyping()) render(); }, 60));
+document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender && !isTyping()) render(); else maybeUpdate(); }, 60));
 function render() {
   pendingRender = false;
   let h;
@@ -439,6 +441,7 @@ function render() {
   app.innerHTML = '<div class="wrap">' + h + '</div>';
   app.scrollTop = keepScroll ? y : 0;
   afterRender();
+  maybeUpdate(); // back on the start screen after a room or a game
 }
 function qrSvg(text) {
   try {
@@ -449,7 +452,7 @@ function qrSvg(text) {
 }
 function topbar() {
   return `<div class="topbar"><span><span id="netst">${stIcon()}</span> Raum <b>${esc(L.code)}</b>${L.mode === 'host' ? ' · Host' : ''}</span>
-  <button class="mini" data-act="leave">${L.ui.leaveArm ? 'Wirklich verlassen?' : 'Verlassen'}</button></div>${L.ui.flash ? `<div class="msg err">${esc(L.ui.flash)}</div>` : ''}`;
+  <button class="mini" data-act="leave">${L.ui.leaveArm ? 'Wirklich verlassen?' : 'Verlassen'}</button></div>${updateNote()}${L.ui.flash ? `<div class="msg err">${esc(L.ui.flash)}</div>` : ''}`;
 }
 const linkCode = () => (Q.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
 function needName() { return !myName || !!L.ui.editName; }
@@ -495,7 +498,8 @@ function vStart() {
     <p class="note" style="margin-top:0">${esc(ROUTE.name)}: ${ROUTE.stations.length} Kioske. An jedem wird gespielt, wer verliert, gibt die Runde aus. Mit 2 bis ${MAX_PLAYERS.tour} Leuten.</p>
     <button class="big" data-act="tourhost">Büdchentour starten</button></section>
   <button class="ghost" data-act="solo">Alleine üben</button>
-  <div class="msg err" id="startmsg">${esc(L.ui.startErr || '')}</div>`;
+  <div class="msg err" id="startmsg">${esc(L.ui.startErr || '')}</div>
+  <p class="ver" id="ver">Version ${esc(APP_VERSION)}</p>`;
 }
 // In-app scanner (D-15): offered where the camera can work, explained where it cannot.
 function scanHtml() {
@@ -694,9 +698,63 @@ app.addEventListener('click', (e) => {
 
 /* ---------- pwa ---------- */
 // Service workers need HTTPS (or localhost). On a plain http LAN address this is skipped.
-if ('serviceWorker' in navigator && window.isSecureContext && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+const HAS_SW = 'serviceWorker' in navigator && window.isSecureContext && location.protocol !== 'file:';
+if (HAS_SW) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---------- self update (D-16) ---------- */
+// At start and whenever the app comes back to the front it asks the server for the published
+// version. A newer one is loaded right away on the start screen, and never during a room,
+// a game, a tour, the scanner, the name screen or while a field is being typed in: there a note waits until the
+// player is back on the start screen. One attempt per published version (another after
+// RETRY_MS), so a reload that brings no newer version cannot loop.
+const RETRY_MS = 15 * 60 * 1000;
+const UPD = { remote: null, busy: false };
+function inMenu() {
+  const j = $('#jcode'); // a typed room code would be lost
+  return !L.mode && !L.inGame && !needName() && !document.getElementById('scanner') && !isTyping() && !(j && j.value && j.value !== j.defaultValue);
 }
+function checkVersion() {
+  if (location.protocol === 'file:' || UPD.busy) return;
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => {
+      const v = j && typeof j.version === 'string' ? j.version : null;
+      if (!v) return;
+      const was = UPD.remote;
+      UPD.remote = v === APP_VERSION ? null : v;
+      if (UPD.remote) {
+        const t = ls.get('updTry', null);
+        if (t && t.v === v && Date.now() - t.at < RETRY_MS) UPD.remote = null; // tried already, no luck
+      }
+      if (!maybeUpdate() && was !== UPD.remote && L.mode) scheduleRender(); // show or hide the note
+    })
+    .catch(() => { /* offline or no version file: keep running what is loaded */ });
+}
+function maybeUpdate() {
+  if (!UPD.remote || UPD.busy || !inMenu()) return false;
+  UPD.busy = true;
+  // Let the new service worker install and take over first (it preloads the app files, about
+  // 2.5 s on a fast line), so it serves the reload and the old cache is gone. At most 8 s: the
+  // worker asks the server for every file anyway, so the reload is fresh without it, too.
+  const swReady = !HAS_SW || !navigator.serviceWorker.controller ? Promise.resolve()
+    : new Promise((done) => {
+      navigator.serviceWorker.addEventListener('controllerchange', done, { once: true });
+      setTimeout(done, 8000);
+      navigator.serviceWorker.getRegistration().then((reg) => reg && reg.update()).catch(done);
+    });
+  swReady.then(() => {
+    if (!inMenu()) { UPD.busy = false; return; }
+    ls.set('updTry', { v: UPD.remote, at: Date.now() });
+    location.reload();
+  });
+  return true;
+}
+function updateNote() {
+  return UPD.remote ? '<div class="note upd">✨ Neue Version bereit. Sie wird geladen, wenn du zurück im Menü bist.</div>' : '';
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) checkVersion(); }); // back from the page cache
+checkVersion();
 
 if (!Q.has('demo') && !Q.has('solo')) render();
 else showStage(true), (L.solo = true);
