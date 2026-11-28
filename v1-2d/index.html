@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>throw prototype</title>
+<style>
+  :root {
+    --base:#eff1f5; --mantle:#e6e9ef; --surface0:#ccd0da; --surface1:#bcc0cc;
+    --overlay:#9ca0b0; --text:#4c4f69; --subtext:#6c6f85;
+    --red:#d20f39; --maroon:#e64553; --green:#40a02b; --blue:#1e66f5; --ball:#ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --base:#1e1e2e; --mantle:#181825; --surface0:#313244; --surface1:#45475a;
+      --overlay:#6c7086; --text:#cdd6f4; --subtext:#a6adc8;
+      --red:#f38ba8; --maroon:#eba0ac; --green:#a6e3a1; --blue:#89b4fa; --ball:#f5f5fa;
+    }
+  }
+  :root[data-theme="dark"] {
+    --base:#1e1e2e; --mantle:#181825; --surface0:#313244; --surface1:#45475a;
+    --overlay:#6c7086; --text:#cdd6f4; --subtext:#a6adc8;
+    --red:#f38ba8; --maroon:#eba0ac; --green:#a6e3a1; --blue:#89b4fa; --ball:#f5f5fa;
+  }
+  * { box-sizing: border-box; border-radius: 0; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; position: fixed; inset: 0;
+    background: var(--base); color: var(--text);
+    font-family: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; font-size: 13px;
+    overscroll-behavior: none; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 6px; align-items: center;
+    padding: calc(env(safe-area-inset-top) + 8px) 8px 8px;
+    background: var(--mantle); border-bottom: 1px solid var(--surface1);
+  }
+  #hud .sp { flex: 1; }
+  button {
+    font: inherit; color: var(--text); background: var(--base);
+    border: 1px solid var(--surface1); padding: 6px 10px;
+  }
+  button:active { background: var(--surface0); }
+  #panel {
+    position: fixed; top: calc(env(safe-area-inset-top) + 48px); right: 8px; width: 240px;
+    background: var(--mantle); border: 1px solid var(--surface1); padding: 10px;
+  }
+  #panel label { display: block; margin-bottom: 10px; color: var(--subtext); }
+  #panel label span { float: right; color: var(--text); }
+  #panel input { width: 100%; margin-top: 4px; touch-action: pan-x; }
+  #last {
+    position: fixed; left: 8px; bottom: calc(env(safe-area-inset-bottom) + 8px);
+    color: var(--subtext); pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<header id="hud">
+  <span id="stats"></span><span class="sp"></span>
+  <button id="bTune">tune</button><button id="bTheme">theme</button><button id="bReset">reset</button>
+</header>
+<section id="panel" hidden>
+  <label>swipe speed for center <span id="vRef"></span>
+    <input id="sRef" type="range" min="1" max="4" step="0.1" value="2.2"></label>
+  <label>aim assist <span id="vAssist"></span>
+    <input id="sAssist" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+  <label>side sensitivity <span id="vSide"></span>
+    <input id="sSide" type="range" min="0.1" max="1" step="0.05" value="0.45"></label>
+</section>
+<div id="last"></div>
+<script src="throw.js"></script>
+</body>
+</html>

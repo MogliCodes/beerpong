@@ -1,0 +1,17 @@
+{
+  "name": "Beerpong Duell",
+  "short_name": "Beerpong",
+  "description": "Fordere jemanden zum Beerpong heraus. Jeder wirft auf seinem Handy.",
+  "lang": "de",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#160f09",
+  "theme_color": "#160f09",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

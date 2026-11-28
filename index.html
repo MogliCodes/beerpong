@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#160f09">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Beerpong">
+<title>Beerpong Duell</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+@font-face{font-family:"Bungee";src:url(vendor/bungee.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
+:root{
+  --bg:#160f09;--panel:#22170e;--line:#3a2a19;--amber:#f5a524;--amber2:#ffcf66;--foam:#fff4dc;--text:#f6ead6;--muted:#b49f80;--red:#e4513b;--green:#7ac36a;
+  /* read by the game overlay canvas */
+  --base:#160f09;--mantle:#22170e;--surface0:#3a2a19;--surface1:#3a2a19;--overlay:#b49f80;--subtext:#b49f80;--maroon:#e4513b;--blue:#f5a524;--ball:#f5f5fa;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{background:radial-gradient(120% 60% at 50% 0%,#3b2611 0%,var(--bg) 60%)}
+#app{position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y}
+#app>.wrap{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 64px)}
+h1,h2,.disp{font-family:"Bungee",system-ui,sans-serif;font-weight:400;letter-spacing:.5px}
+h1{font-size:32px;line-height:1.05;margin:6px 0 8px;color:var(--amber2);text-shadow:0 3px 0 #7a4a0c}
+h2{font-size:17px;margin:0 0 10px;color:var(--amber)}
+.sub{color:var(--muted);margin:0 0 6px;line-height:1.4}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin:14px 0}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:11px 14px;background:#3a2a19;color:var(--text);transition:transform .08s}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.4}
+.big{width:100%;padding:16px;font-size:18px;font-weight:800;background:var(--amber);color:#1a1006;box-shadow:0 4px 0 #8a5a10;margin-top:8px}
+.ghost{background:transparent;border:1px solid var(--line);color:var(--muted);width:100%;margin-top:10px}
+.mini{padding:6px 10px;font-size:13px}
+.row{display:flex;gap:8px;align-items:center}
+input{font:inherit;width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:#130d07;color:var(--text);min-width:0}
+input.code{text-transform:uppercase;letter-spacing:4px;font-weight:800;text-align:center;font-size:20px}
+label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;color:var(--muted);padding:6px 0 4px}
+.topbar b{color:var(--text);letter-spacing:2px}
+.pl{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.pl:first-child{border-top:0}
+.pl .nm{flex:1;min-width:0}
+.pl small{color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:#6b5a44;flex:none}
+.dot.on{background:var(--green);box-shadow:0 0 6px var(--green)}
+.note{font-size:13px;color:var(--muted);line-height:1.45}
+.msg{font-size:13px;color:var(--amber2);margin-top:6px;min-height:1em}
+.err{color:#ff8a75}
+.icon-xl{font-size:60px;text-align:center;margin-top:6px}
+.rank{display:flex;justify-content:space-between;align-items:center;padding:10px 4px;border-top:1px solid var(--line)}
+.rank:first-child{border-top:0}
+.rank.lose{color:var(--red);font-weight:800}
+.loser{text-align:center;padding:22px 12px;border-radius:18px;background:linear-gradient(160deg,#6b3d0b,#2a1709);border:2px solid var(--amber);margin:14px 0}
+.loser .disp{font-size:28px;color:var(--amber2);line-height:1.15}
+.qr{display:flex;flex-direction:column;align-items:center;gap:8px}
+.qr .box{background:#fff;border-radius:12px;padding:6px;line-height:0}
+.qr .bigcode{font-family:"Bungee",system-ui,sans-serif;font-size:34px;letter-spacing:6px;color:var(--amber2)}
+.wait{text-align:center;color:var(--muted);padding:14px;border:1px dashed var(--line);border-radius:14px;margin-top:12px}
+/* game stage */
+#stage{position:fixed;inset:0;z-index:50;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hud{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:calc(env(safe-area-inset-top) + 12px) 12px 26px;background:linear-gradient(#000b,transparent);pointer-events:none}
+.hud .hl b{display:block;font-size:18px}
+.hud .hl span{font-size:13px;color:var(--amber2)}
+#hudstat{font-weight:800;font-size:16px;text-align:right;flex:1;padding-top:2px}
+#hudstat small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
+#abort,#bTune{pointer-events:auto;background:#0008}
+#abort{padding:6px 12px;font-size:18px}
+#panel{position:absolute;top:calc(env(safe-area-inset-top) + 64px);right:12px;width:250px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px}
+#panel label{display:block;margin-bottom:10px;font-size:13px;color:var(--muted)}
+#panel label span{float:right;color:var(--text)}
+#panel input{padding:0;margin-top:4px;touch-action:pan-x}
+#last{position:absolute;left:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);font-size:13px;color:var(--muted);pointer-events:none;background:#0008;border-radius:8px;padding:3px 8px}
+#last:empty{display:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="stage" hidden>
+  <canvas id="gl"></canvas>
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <div class="hl"><b>Beerpong</b><span id="hudsub"></span></div>
+    <div id="hudstat"><span id="hudhits"></span><small id="hudinfo"></small></div>
+    <button id="bTune" class="mini" hidden>tune</button>
+    <button id="abort" aria-label="Beenden">✕</button>
+  </div>
+  <section id="panel" hidden>
+    <label>swipe speed for center <span id="vRef"></span>
+      <input id="sRef" type="range" min="1" max="4" step="0.1" value="2.2"></label>
+    <label>aim assist <span id="vAssist"></span>
+      <input id="sAssist" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+    <label>side sensitivity <span id="vSide"></span>
+      <input id="sSide" type="range" min="0.1" max="1" step="0.05" value="0.45"></label>
+  </section>
+  <div id="last" hidden></div>
+</div>
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.min.js"></script>
+<!-- built from menu.js and throw.js by build.sh -->
+<script src="app.bundle.js"></script>
+</body>
+</html>

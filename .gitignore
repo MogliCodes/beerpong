@@ -1,0 +1,9 @@
+# build output, recreate with ./build.sh
+app.bundle.js
+
+# screenshots from automated checks
+shots/
+
+node_modules/
+.DS_Store
+.worktrees/
