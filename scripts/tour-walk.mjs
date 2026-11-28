@@ -57,12 +57,12 @@ function fakeGeo([denied, start]) {
   };
 }
 const setPos = (p, lat, lng) => p.page.evaluate(([a, b]) => window.__setPos(a, b), [lat, lng]);
-async function phone(dev, { geo = true, debug = false, query = '' } = {}) {
+async function phone(dev, { geo = true, debug = true, query = '' } = {}) {
   const page = await ctx.newPage();
   await page.addInitScript(fakeGeo, [!geo, FAR]);
   page.on('console', (m) => { if (m.type() === 'error') errors.push(dev + ': ' + m.text()); });
   page.on('pageerror', (e) => errors.push(dev + ': ' + e.message));
-  await page.goto(BASE + '?net=bc&dev=' + dev + (debug ? '&debug=1' : '') + query);
+  await page.goto(BASE + '?net=bc&dev=' + dev + (debug ? '' : '&debug=0') + query);
   return { dev, page };
 }
 const shot = (p, name) => p.page.screenshot({ path: `${OUT}/${name}.png` });
@@ -87,9 +87,9 @@ async function join(p, code, name) {
 }
 
 /* ---------- tour ---------- */
-// A: host, no location permission (fallback path). B: real location, no debug. C: debug.
+// A: host, no location permission (fallback path). B: real location, debug off (?debug=0). C: debug (default).
 const A = await phone('a', { geo: false, debug: true });
-const B = await phone('b', { geo: true });
+const B = await phone('b', { geo: true, debug: false });
 const C = await phone('c', { geo: true, debug: true });
 await A.page.waitForSelector('[data-act="tourhost"]');
 await shot(A, '01-start');

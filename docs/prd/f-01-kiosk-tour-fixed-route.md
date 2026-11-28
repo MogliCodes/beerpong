@@ -56,7 +56,7 @@ phone, and whoever hits least buys the round.
 |----|------|---------------|
 | G-1 | Two to eight players finish a three-kiosk tour with one result per kiosk and a final tally. | G-1 |
 | G-2 | Being within the arrival radius of the next kiosk starts the game there without a manual step. | G-2 |
-| G-3 | With `?debug=1` the full tour runs in two browser tabs at a desk. | G-3 |
+| G-3 | With debug mode on (default for now, D-13) the full tour runs in two browser tabs at a desk. | G-3 |
 | G-4 | The route is one data file; each station names its game. | G-4 |
 
 ### 3.2 In scope
@@ -70,7 +70,7 @@ phone, and whoever hits least buys the round.
 - Local notification plus vibration on arrival.
 - Beer pong round for all players at the station, result with loser, "Runde ist bestellt".
 - Tally (rounds bought per player) and end screen with history.
-- Debug mode `?debug=1`: button "Ankunft vortäuschen".
+- Debug mode, on by default for now (D-13), off with `?debug=0`: button "Ankunft vortäuschen".
 - Vendored map library (Leaflet) with its license.
 
 ### 3.3 Out of scope (non-goals)
@@ -159,13 +159,13 @@ tour moves on until the last kiosk.
 
 #### Flow 3: desk test with debug mode
 
-**Trigger / condition:** URL contains `debug=1`.
+**Trigger / condition:** debug mode is on: by default for now (D-13), unless the URL contains `debug=0`.
 
 1. Tour screen shows an extra button "🐞 Ankunft vortäuschen".
 2. Tapping it sets this phone's position to the next station's coordinates.
 3. The normal arrival check fires (same path as real location), Flow 1 continues at step 5.
 
-**End state / user feedback:** the tour can be played to the end in two tabs (`?net=bc&dev=a&debug=1`, `?net=bc&dev=b&debug=1`).
+**End state / user feedback:** the tour can be played to the end in two tabs (`?net=bc&dev=a`, `?net=bc&dev=b`).
 
 #### Flow 4: player drops out during a round
 
@@ -203,13 +203,13 @@ tour moves on until the last kiosk.
 | AC-05 | Distance | **Given** a position 500 m from the next station **Then** the screen says "Noch 500 m" (±5 m). | Must |
 | AC-06 | Arrival starts the round | **Given** the tour screen **When** one phone's position is within 40 m **Then** every phone enters the beer pong game of that station. | Must |
 | AC-07 | Notification | **Given** notification permission granted **When** arrival is detected **Then** each phone shows a system notification with the kiosk name. **Given** permission denied **Then** an in-app banner shows instead and nothing errors. | Must |
-| AC-08 | Debug button | **Given** `?debug=1` **Then** "Ankunft vortäuschen" is visible; **Given** no `debug` **Then** it is not in the page. | Must |
+| AC-08 | Debug button | **Given** no `debug` parameter **Then** "Ankunft vortäuschen" is visible (D-13); **Given** `?debug=0` **Then** it is not in the page. | Must |
 | AC-09 | Result for n players | **Given** three players with 4, 2, 1 hits **Then** the player with 1 hit "gibt einen aus" and the ranking shows all three. | Must |
 | AC-10 | Tally and next station | **When** host taps "Runde ist bestellt ✔" **Then** the loser's tally is 1 and the screen shows "Station 2 von 3". | Must |
 | AC-11 | End screen | **Given** station 3 is confirmed **Then** every phone shows "Tour vorbei!" with tally and a history of three entries. | Must |
 | AC-12 | Fallback button | **Given** location unavailable **When** host taps "Wir sind da, Spiel starten" **Then** the round starts as in AC-06. | Must |
 | AC-13 | Route as data | **Given** `route.js` **When** a 4th station is added there **Then** the tour shows "von 4" with no other code change. | Must |
-| AC-14 | Desk walkthrough | Two tabs with `?net=bc&debug=1` play all three stations to the end screen with no console errors. | Must |
+| AC-14 | Desk walkthrough | Two tabs with `?net=bc` play all three stations to the end screen with no console errors. | Must |
 
 ### 8.2 Verification
 
@@ -318,13 +318,14 @@ Map tiles are the one runtime load from a third party (Main PRD §5 exception).
 | D-03 | Arrival radius 40 m. | 2026-11-28 | Value of the draft; phone GPS in a city is often 10 to 30 m off. |
 | D-04 | Every phone measures its own distance; the first one inside the radius reports to the host, the host starts the round for all. | 2026-11-28 | The group walks together; one good GPS fix is enough. Assumption. |
 | D-05 | "Push notification" means a local notification shown by the app on arrival, plus vibration, plus an in-app banner. No push from a server. Works only while the app is open. iPhone: only from the home screen app (iOS 16.4 or later), permission asked by a tap. Android: also in the browser. | 2026-11-28 | No own server (Main PRD §5); web pages cannot read the location in the background. Confirmed by Dennis 2026-11-28. |
-| D-06 | Debug mode via URL `?debug=1`; fake arrival goes through the same arrival check as real GPS. | 2026-11-28 | Tests the real path, not a shortcut. |
+| D-06 | Debug mode switched by URL (see D-13 for the default); fake arrival goes through the same arrival check as real GPS. | 2026-11-28 | Tests the real path, not a shortcut. |
 | D-07 | Map: Leaflet 1.9.4 vendored, OSM standard tiles, straight lines between stations. | 2026-11-28 | Small, BSD license, no build step; routing would need a third-party service. |
 | D-08 | A tour has 2 to 8 players, each on their own phone. | 2026-11-28 | Confirmed by Dennis 2026-11-28. |
 | D-09 | Beer pong with more than two: everyone 6 throws, fewest hits buys, random draw among tied losers. | 2026-11-28 | Extends `menu.js:396-399`; tie rule from the draft. |
 | D-10 | Host or loser confirms "Runde ist bestellt"; tally counts rounds bought. | 2026-11-28 | Draft. |
 | D-11 | Stations in fixed order, host can end the tour early. | 2026-11-28 | Draft. |
 | D-12 | Join at any time; a round in progress keeps the players it started with. | 2026-11-28 | Friends arrive late on a tour. Changed during implementation: refusing a join mid-round would need a retry the PeerJS guest does not do. |
+| D-13 | Debug mode is on by default for now, `?debug=0` turns it off. To be removed later. | 2026-11-29 | Dennis: "baue bitte immer den debug zustand ein. den bauen wir später wieder aus". |
 
 ### Open questions
 
@@ -336,5 +337,6 @@ None blocking. Checks only possible on a real phone at a real kiosk are listed i
 
 | Version | Date | Author | Change |
 |---------|------|--------|--------|
+| 0.3 | 2026-11-29 | MogliCodes | D-13: debug mode on by default. AC-08 and Flow 3 follow. |
 | 0.2 | 2026-11-28 | MogliCodes | D-05, D-08 confirmed by Dennis. BR-08 and D-12 changed during implementation. §8.2 names the real test script. |
 | 0.1 | 2026-11-28 | MogliCodes | Initial version, derived from Dennis' brief T-07, `menu.js`, `throw.js`, `sw.js`, `index.html`, the single-file tour draft. |

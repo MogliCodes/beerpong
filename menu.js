@@ -16,7 +16,8 @@ const app = $('#app');
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const Q = new URLSearchParams(location.search);
-const DEBUG = Q.get('debug') === '1';
+// Debug mode is on by default while the tour is tested (Sub PRD F-01, D-13); ?debug=0 turns it off.
+const DEBUG = Q.get('debug') !== '0';
 const NS = 'wurfbp' + (Q.get('dev') ? '-' + Q.get('dev') : '') + ':';
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(NS + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
