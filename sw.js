@@ -1,9 +1,9 @@
 // Network first, cache as fallback: a fresh version always wins when online,
 // the last loaded version still opens (practice mode) when offline.
-const CACHE = 'beerpong-v3';
+const CACHE = 'beerpong-v4';
 const SHELL = [
   './', 'index.html', 'app.bundle.js', 'manifest.webmanifest',
-  'vendor/peerjs.min.js', 'vendor/qrcode.min.js', 'vendor/bungee.woff2',
+  'vendor/peerjs.min.js', 'vendor/qrcode.min.js', 'vendor/jsqr.min.js', 'vendor/bungee.woff2',
   'vendor/leaflet.js', 'vendor/leaflet.css',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];

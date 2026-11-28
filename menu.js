@@ -6,6 +6,7 @@
 import { Game } from './throw.js';
 import { ROUTE, GAMES } from './route.js';
 import * as Tour from './tour.js';
+import * as Scan from './scan.js';
 
 const THROWS = 6;
 const PEER_PREFIX = 'wurfbp-';
@@ -460,12 +461,19 @@ function vStart() {
     ${saved ? `<button class="ghost" data-act="resume">Raum ${esc(saved.code)} fortsetzen</button>` : ''}</section>
   <section class="card"><h2>Herausforderung annehmen</h2>
     <div class="row"><input id="jcode" class="code" maxlength="4" placeholder="CODE" value="${esc(r)}" autocomplete="off" autocapitalize="characters"><button data-act="join" style="background:var(--amber);color:#1a1006;font-weight:800;white-space:nowrap">Beitreten</button></div>
-    <p class="note" style="margin-bottom:0">Oder den QR-Code auf dem anderen Handy mit der Kamera scannen.</p></section>
+    ${scanHtml()}</section>
   <section class="card"><h2>Büdchentour 🗺️</h2>
     <p class="note" style="margin-top:0">${esc(ROUTE.name)}: ${ROUTE.stations.length} Kioske. An jedem wird gespielt, wer verliert, gibt die Runde aus. Mit 2 bis ${MAX_PLAYERS.tour} Leuten.</p>
     <button class="big" data-act="tourhost">Büdchentour starten</button></section>
   <button class="ghost" data-act="solo">Alleine üben</button>
   <div class="msg err" id="startmsg">${esc(L.ui.startErr || '')}</div>`;
+}
+// In-app scanner (D-15): offered where the camera can work, explained where it cannot.
+function scanHtml() {
+  if (Scan.scanSupported()) return '<button class="ghost" data-act="scan">📷 QR-Code scannen</button>'
+    + (L.ui.scanErr ? `<div class="msg err" id="scanmsg">${esc(L.ui.scanErr)}</div>` : '');
+  if (Scan.scanNeedsHttps()) return '<p class="note" style="margin-bottom:0">Der QR-Scanner in der App geht nur über https. Scanne mit der Kamera-App oder tippe den Code ein.</p>';
+  return '<p class="note" style="margin-bottom:0">Oder den QR-Code auf dem anderen Handy mit der Kamera scannen.</p>';
 }
 function vConnecting() {
   const t = {
@@ -618,7 +626,7 @@ app.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b || b.disabled) return;
   const a = b.dataset.act;
-  L.ui.startErr = '';
+  L.ui.startErr = ''; L.ui.scanErr = '';
   switch (a) {
     case 'host': readName(); startHost(false); return;
     case 'tourhost': readName(); startHost(false, 'tour'); return;
@@ -633,6 +641,9 @@ app.addEventListener('click', (e) => {
     case 'resume': readName(); startHost(true); return;
     case 'join': doJoin($('#jcode').value); return;
     case 'joinurl': doJoin(b.dataset.code); return;
+    case 'scan':
+      Scan.openScanner({ onCode: (code) => doJoin(code), onFail: (msg) => { L.ui.scanErr = msg; render(); } });
+      return;
     case 'solo': readName(); startSolo(); return;
     case 'leave':
       if (L.ui.leaveArm) { leave(); return; }
