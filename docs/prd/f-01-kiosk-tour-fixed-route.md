@@ -107,6 +107,7 @@ phone, and whoever hits least buys the round.
 | `index.html` | Styles for map and tour screens, Leaflet CSS and script. |
 | `sw.js` | Add Leaflet files to the cached shell, bump cache name. |
 | `.github/workflows/pages.yml` | Nothing expected (copies `vendor/` already). |
+| `scripts/tour-walk.mjs` (new) | Headless walkthrough of §8.2. Not deployed. |
 
 ---
 
@@ -184,7 +185,7 @@ tour moves on until the last kiosk.
 | BR-05 | Tie at the bottom: the loser is drawn at random among the tied, the result says so. | "Gleichstand ganz unten, der Kronkorken hat entschieden." | D-09, draft |
 | BR-06 | Only host or loser confirms "Runde ist bestellt"; that adds 1 to the loser's tally and advances. | | D-10, draft |
 | BR-07 | Stations are played in route order; there is no skipping except "Tour beenden" by the host. | | D-11 |
-| BR-08 | Players can join in the lobby and between stations, not during a round. They start with tally 0. | | D-12 |
+| BR-08 | Players can join at any time and start with tally 0. Who joins during a round waits and plays from the next station. | | D-12 |
 | BR-09 | The game at a station comes from the station's `game` field; today only `beerpong` exists. | | D-02 |
 
 ---
@@ -217,11 +218,16 @@ scripted headless browser walk.
 
 ```bash
 ./build.sh
-python3 -m http.server 8124 &           # not 8123, that one belongs to the dispatcher
-npx --yes playwright@1.56.1 ...          # (new) scripts/tour-walk.mjs: two pages, ?net=bc&dev=a|b&debug=1,
-                                         # phone viewport, geolocation granted, walks AC-01..AC-14,
-                                         # screenshots to shots/, fails on console errors
+python3 -m http.server 8124 &   # not 8123, that one belongs to the dispatcher
+# (new) three phones as three pages of one browser context, phone viewport, a stand-in
+# for navigator.geolocation per page; walks AC-01..AC-12, AC-14 and the duel (AC-03),
+# screenshots to shots/, exit code 1 on a failed check or a console error.
+# Needs playwright 1.56.1 installed somewhere and its full Chromium.
+PLAYWRIGHT=<path>/node_modules/playwright/index.mjs node scripts/tour-walk.mjs http://localhost:8124/
 ```
+
+AC-13 is checked by hand: add a fourth station to `route.js` in a copy, build, and see
+"4 Kioske" on the start screen and "Station 1 von 4" on the tour screen.
 
 - [ ] Every command above ran and passed
 - [ ] Every AC-XX in §8.1 is demonstrably met (screenshots looked at)
@@ -318,7 +324,7 @@ Map tiles are the one runtime load from a third party (Main PRD §5 exception).
 | D-09 | Beer pong with more than two: everyone 6 throws, fewest hits buys, random draw among tied losers. | 2026-11-28 | Extends `menu.js:396-399`; tie rule from the draft. |
 | D-10 | Host or loser confirms "Runde ist bestellt"; tally counts rounds bought. | 2026-11-28 | Draft. |
 | D-11 | Stations in fixed order, host can end the tour early. | 2026-11-28 | Draft. |
-| D-12 | Join in lobby and between stations, not during a round. | 2026-11-28 | Friends arrive late on a tour; a round in progress has fixed players. |
+| D-12 | Join at any time; a round in progress keeps the players it started with. | 2026-11-28 | Friends arrive late on a tour. Changed during implementation: refusing a join mid-round would need a retry the PeerJS guest does not do. |
 
 ### Open questions
 
@@ -330,4 +336,5 @@ None blocking. Checks only possible on a real phone at a real kiosk are listed i
 
 | Version | Date | Author | Change |
 |---------|------|--------|--------|
+| 0.2 | 2026-11-28 | MogliCodes | D-05, D-08 confirmed by Dennis. BR-08 and D-12 changed during implementation. §8.2 names the real test script. |
 | 0.1 | 2026-11-28 | MogliCodes | Initial version, derived from Dennis' brief T-07, `menu.js`, `throw.js`, `sw.js`, `index.html`, the single-file tour draft. |

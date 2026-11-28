@@ -2,16 +2,21 @@
 // The host holds the shared state G and sends it to the guest after every change.
 // Networking: PeerJS (WebRTC data channel, public PeerJS broker for the handshake).
 // Test mode ?net=bc uses a BroadcastChannel so two tabs of one browser can play each other.
+// A room is either a duel (exactly two players) or a kiosk tour (Sub PRD F-01, 2 to 8 players).
 import { Game } from './throw.js';
+import { ROUTE, GAMES } from './route.js';
+import * as Tour from './tour.js';
 
 const THROWS = 6;
 const PEER_PREFIX = 'wurfbp-';
+const MAX_PLAYERS = { duel: 2, tour: 8 };
 
 const $ = (s) => document.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const Q = new URLSearchParams(location.search);
+const DEBUG = Q.get('debug') === '1';
 const NS = 'wurfbp' + (Q.get('dev') ? '-' + Q.get('dev') : '') + ':';
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(NS + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -91,7 +96,8 @@ function hostRecv(dev, msg, conn) {
   if (!msg || !dev || !G) return;
   if (msg.t === 'hello') {
     const known = G.players.some((p) => p.dev === dev);
-    if (!known && G.players.length >= 2) { hostSendTo(dev, conn, { t: 'full' }); return; }
+    const max = MAX_PLAYERS[modeOf()];
+    if (!known && G.players.length >= max) { hostSendTo(dev, conn, { t: 'full', max }); return; }
     hostAct(dev, { a: 'hello', name: msg.name });
     return;
   }
@@ -140,7 +146,7 @@ function clientSend(msg) {
 }
 function clientRecv(msg) {
   if (!msg) return;
-  if (msg.t === 'full') { clearTimeout(NET.timer); setStatus('full'); scheduleRender(); return; }
+  if (msg.t === 'full') { clearTimeout(NET.timer); L.fullMax = msg.max || 2; setStatus('full'); scheduleRender(); return; }
   if (msg.t !== 'state') return;
   if (NET.bc) { clearTimeout(NET.timer); setStatus('online'); }
   G = msg.G;
@@ -156,9 +162,16 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- host logic ---------- */
-function newG(code, name) {
-  return { code, rev: 0, round: 0, screen: 'lobby', players: [{ dev: DEV, name: cleanName(name), online: true }], scores: {} };
+function newG(code, name, mode) {
+  const g = { code, mode: mode || 'duel', rev: 0, round: 0, screen: 'lobby', players: [{ dev: DEV, name: cleanName(name), online: true }], scores: {} };
+  if (g.mode === 'tour') g.tour = newTour();
+  return g;
 }
+// Rooms saved by an older version have no mode: they are duels.
+const modeOf = () => (G && G.mode) || 'duel';
+const isTour = () => modeOf() === 'tour';
+function newTour() { return { route: ROUTE, cur: 0, tally: {}, log: [], pending: null }; }
+const curStation = () => (G && G.tour ? G.tour.route.stations[G.tour.cur] : null);
 function cleanName(n) { return (n || '').trim().slice(0, 16) || 'Gast'; }
 function uniqueName(n, self) {
   const b = cleanName(n); let x = b, i = 2;
@@ -168,11 +181,28 @@ function uniqueName(n, self) {
 function commit() { G.rev++; ls.set('hostG', G); hostSendAll({ t: 'state', G }); onState(); }
 function startRound() {
   G.round++; G.scores = {};
-  G.players.forEach((p) => { G.scores[p.dev] = { throws: 0, hits: 0, done: false }; });
+  // A tour round has the players that are online when it starts; latecomers play from the next station.
+  G.players.filter((p) => !isTour() || p.online).forEach((p) => { G.scores[p.dev] = { throws: 0, hits: 0, done: false }; });
   G.screen = 'play';
 }
 function checkAllDone() {
-  if (G.players.every((p) => G.scores[p.dev] && G.scores[p.dev].done)) G.screen = 'result';
+  const inRound = G.players.filter((p) => G.scores[p.dev]);
+  if (inRound.length && inRound.every((p) => G.scores[p.dev].done)) toResult();
+}
+function toResult() {
+  G.screen = 'result';
+  if (isTour()) decideTour();
+}
+// BR-04, BR-05: fewest hits buys; a tie at the bottom is drawn at random.
+function decideTour() {
+  const sc = G.players.filter((p) => G.scores[p.dev]).map((p) => {
+    const s = G.scores[p.dev];
+    return { dev: p.dev, name: p.name, hits: s.hits, gaveUp: !!s.gaveUp, left: !!s.left };
+  }).sort((a, b) => b.hits - a.hits);
+  if (!sc.length) { G.tour.pending = null; return; }
+  const min = sc[sc.length - 1].hits, tied = sc.filter((s) => s.hits === min);
+  const loser = tied[Math.floor(Math.random() * tied.length)];
+  G.tour.pending = { scores: sc, loser: loser.dev, loserName: loser.name, tie: tied.length > 1 };
 }
 function hostAct(dev, m) {
   const isHost = dev === DEV, P = G.players;
@@ -187,11 +217,30 @@ function hostAct(dev, m) {
     case 'bye':
       if (!me || isHost) return;
       if (G.screen === 'play' && s) { s.done = true; s.left = true; me.online = false; checkAllDone(); }
-      else { G.players = P.filter((p) => p !== me); delete G.scores[dev]; G.screen = 'lobby'; }
+      else { G.players = P.filter((p) => p !== me); delete G.scores[dev]; if (!isTour()) G.screen = 'lobby'; }
       break;
     case 'start': case 'again':
-      if (!isHost || P.length !== 2 || G.screen === 'play') return;
+      if (isTour() || !isHost || P.length !== 2 || G.screen === 'play') return;
       startRound(); break;
+    /* ---- tour (Sub PRD F-01) ---- */
+    case 'tstart': case 'tagain':
+      if (!isTour() || !isHost || P.filter((p) => p.online).length < 2) return;
+      G.tour = newTour(); G.scores = {}; G.screen = 'tour'; break;
+    case 'arrive': // BR-03: counts once per station, from any player
+      if (!isTour() || !me || G.screen !== 'tour' || m.st !== G.tour.cur) return;
+      G.tour.arrivedBy = me.name; G.tour.pending = null;
+      startRound(); break;
+    case 'paid': { // BR-06: host or loser confirms the round is ordered
+      const R = isTour() && G.screen === 'result' && G.tour.pending;
+      if (!R || !(isHost || dev === R.loser)) return;
+      const t = G.tour, st = curStation();
+      t.tally[R.loser] = (t.tally[R.loser] || 0) + 1;
+      t.log.push({ station: st.name, game: st.game, loser: R.loserName });
+      t.cur++; t.pending = null; G.scores = {};
+      G.screen = t.cur >= t.route.stations.length ? 'end' : 'tour';
+      break;
+    }
+    case 'endtour': if (!isTour() || !isHost) return; G.screen = 'end'; G.scores = {}; break;
     case 'progress':
       if (G.screen !== 'play' || !s || s.done || m.round !== G.round) return;
       s.throws = clamp(m.throws | 0, 0, THROWS); s.hits = clamp(m.hits | 0, 0, THROWS); break;
@@ -200,8 +249,8 @@ function hostAct(dev, m) {
       s.hits = clamp(m.hits | 0, 0, THROWS); s.throws = m.gaveUp ? clamp(m.throws | 0, 0, THROWS) : THROWS;
       s.done = true; if (m.gaveUp) s.gaveUp = true;
       checkAllDone(); break;
-    case 'force': if (!isHost || G.screen !== 'play') return; G.screen = 'result'; break;
-    case 'lobby': if (!isHost) return; G.screen = 'lobby'; G.scores = {}; break;
+    case 'force': if (!isHost || G.screen !== 'play') return; toResult(); break;
+    case 'lobby': if (!isHost) return; G.screen = 'lobby'; G.scores = {}; if (isTour()) G.tour = newTour(); break;
     default: return;
   }
   commit();
@@ -213,13 +262,13 @@ function act(m) {
 
 /* ---------- create, join, leave ---------- */
 function genCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[Math.floor(Math.random() * A.length)]; return s; }
-function startHost(resume) {
+function startHost(resume, mode) {
   const saved = ls.get('hostG', null);
   if (resume && saved) {
     G = saved;
     G.players.forEach((p) => { p.online = p.dev === DEV; });
-    if (G.screen === 'play') { G.screen = 'lobby'; G.scores = {}; }
-  } else G = newG(genCode(), myName);
+    if (G.screen === 'play') { G.screen = isTour() ? 'tour' : 'lobby'; G.scores = {}; }
+  } else G = newG(genCode(), myName, mode);
   const me = G.players.find((p) => p.dev === DEV); if (me && myName) me.name = uniqueName(myName, me);
   L.mode = 'host'; L.code = G.code; L.playRound = G.round;
   netHost(G.code); commit();
@@ -236,6 +285,7 @@ function leave() {
   if (L.mode === 'host') ls.del('hostG');
   endGame();
   netStop();
+  Tour.resetGeo(); L.arrivedSent = -1; L.notified = 0;
   L.mode = null; L.code = null; L.status = ''; L.ui = {}; G = null;
   render();
 }
@@ -267,11 +317,16 @@ function startDuelGame() {
 }
 function updateOpponentInfo() {
   if (!L.inGame || L.solo) return;
+  if (isTour()) {
+    Game.setInfo(G.players.filter((p) => p.dev !== DEV && G.scores[p.dev]).map((p) => p.name + ': ' + G.scores[p.dev].hits).join(' · '));
+    return;
+  }
   const o = opponent(), s = o && G.scores[o.dev];
   Game.setInfo(o && s ? o.name + ': ' + s.hits + ' Treffer (' + s.throws + '/' + THROWS + ')' : '');
 }
 // Runs after every state change, on host and guest alike.
 function onState() {
+  if (isTour()) tourOnState();
   const s = myScore();
   if (G.screen === 'play' && s && !s.done) {
     if (L.playRound !== G.round) startDuelGame();
@@ -283,6 +338,61 @@ function onState() {
   updateOpponentInfo();
   scheduleRender();
 }
+/* ---------- tour on every phone ---------- */
+L.arrivedSent = -1; L.notified = 0;
+function tourOnState() {
+  if (G.screen === 'play' && G.tour.arrivedBy !== undefined && L.notified !== G.round) {
+    L.notified = G.round;
+    const st = curStation(), g = GAMES[st.game] || { name: st.game, icon: '🎲' };
+    const title = 'Ihr seid am ' + st.name + '!';
+    toast('📍 ' + title + ' ' + g.icon + ' ' + g.name + ' startet.');
+    Tour.notifyArrival(title, g.name + ' startet. Station ' + (G.tour.cur + 1) + ' von ' + G.tour.route.stations.length + '.');
+  }
+  if (G.screen !== 'play') hideToast(); // the arrival banner belongs to the round, not to the result
+  if (G.screen === 'end') Tour.stopGeo();
+}
+// Every phone measures its own distance (D-04); the first inside the radius tells the host.
+Tour.onPosition(() => { updDist(); checkArrival(); });
+function checkArrival() {
+  if (!G || !isTour() || G.screen !== 'tour') return;
+  const st = curStation(), pos = Tour.geoState().pos;
+  const key = G.tour.cur + '@' + G.round; // one report per station visit
+  if (!st || !pos || L.arrivedSent === key) return;
+  if (Tour.haversine(pos, st) <= Tour.ARRIVE_M) {
+    L.arrivedSent = key;
+    if (!act({ a: 'arrive', st: G.tour.cur })) L.arrivedSent = -1; // retried on the next fix
+  }
+}
+function updDist() {
+  const el = $('#dist'); Tour.updateMe();
+  if (!el || !G || !isTour()) return;
+  const st = curStation(), geo = Tour.geoState();
+  el.className = 'dist';
+  if (!st) { el.textContent = ''; return; }
+  if (geo.ok === false) { el.textContent = 'Standort nicht verfügbar. Startet, wenn ihr da seid.'; return; }
+  if (!geo.pos) { el.textContent = '📡 Suche Standort …'; return; }
+  const d = Tour.haversine(geo.pos, st);
+  if (d <= Tour.ARRIVE_M) { el.textContent = '✅ Ihr seid da! (' + Math.round(d) + ' m)'; el.className = 'dist here'; }
+  else el.innerHTML = '📍 Noch <b>' + Tour.fmtDist(d) + '</b>';
+}
+let toastTimer = null;
+function hideToast() { clearTimeout(toastTimer); const el = $('#toast'); if (el) el.hidden = true; }
+document.addEventListener('click', (e) => { if (e.target.id === 'toast') hideToast(); });
+function toast(text) {
+  const el = $('#toast'); if (!el) return;
+  el.textContent = text; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
+}
+function afterRender() {
+  if (!G || !isTour()) return;
+  if (G.screen === 'tour') {
+    Tour.mountMap($('#mapslot'), G.tour.route.stations, G.tour.cur);
+    Tour.startGeo();
+    updDist();
+    setTimeout(checkArrival, 0); // a fix from before this screen may already be inside the radius
+  }
+}
+
 function startSolo() {
   L.solo = true;
   showStage(true);
@@ -316,12 +426,14 @@ function render() {
   let h;
   if (!L.mode) h = vStart();
   else if (!G) h = topbar() + vConnecting();
+  else if (isTour()) h = topbar() + ({ lobby: vTourLobby, tour: vTour, play: vPlay, result: vTourResult, end: vTourEnd }[G.screen] || vTourLobby)();
   else h = topbar() + ({ lobby: vLobby, play: vPlay, result: vResult }[G.screen] || vLobby)();
   const screen = L.mode ? (G ? G.screen : 'connecting') : 'start';
   const keepScroll = L.ui.lastScreen === screen; L.ui.lastScreen = screen;
   const y = app.scrollTop;
   app.innerHTML = '<div class="wrap">' + h + '</div>';
   app.scrollTop = keepScroll ? y : 0;
+  afterRender();
 }
 function qrSvg(text) {
   try {
@@ -348,6 +460,9 @@ function vStart() {
   <section class="card"><h2>Herausforderung annehmen</h2>
     <div class="row"><input id="jcode" class="code" maxlength="4" placeholder="CODE" value="${esc(r)}" autocomplete="off" autocapitalize="characters"><button data-act="join" style="background:var(--amber);color:#1a1006;font-weight:800;white-space:nowrap">Beitreten</button></div>
     <p class="note" style="margin-bottom:0">Oder den QR-Code auf dem anderen Handy mit der Kamera scannen.</p></section>
+  <section class="card"><h2>Büdchentour 🗺️</h2>
+    <p class="note" style="margin-top:0">${esc(ROUTE.name)}: ${ROUTE.stations.length} Kioske. An jedem wird gespielt, wer verliert, gibt die Runde aus. Mit 2 bis ${MAX_PLAYERS.tour} Leuten.</p>
+    <button class="big" data-act="tourhost">Büdchentour starten</button></section>
   <button class="ghost" data-act="solo">Alleine üben</button>
   <div class="msg err" id="startmsg">${esc(L.ui.startErr || '')}</div>`;
 }
@@ -355,7 +470,7 @@ function vConnecting() {
   const t = {
     noroom: `Raum ${esc(L.code)} nicht gefunden. Ist die Seite auf dem anderen Handy noch geöffnet? Wir versuchen es weiter …`,
     nolib: 'Der Verbindungsdienst konnte nicht geladen werden. Bist du online?',
-    full: `Raum ${esc(L.code)} ist schon voll. Ein Duell hat genau zwei Spieler.`,
+    full: (L.fullMax || 2) === 2 ? `Raum ${esc(L.code)} ist schon voll. Ein Duell hat genau zwei Spieler.` : `Raum ${esc(L.code)} ist schon voll (höchstens ${L.fullMax} Spieler).`,
   }[L.status] || 'Verbinde mit Raum ' + esc(L.code) + ' …';
   return `<div class="icon-xl">📡</div><h1 style="text-align:center">Verbinde …</h1><div class="wait">${t}</div>`;
 }
@@ -377,7 +492,7 @@ function vLobby() {
     : `<div class="wait">⏳ Warte, bis ${esc(P[0].name)} das Duell startet …</div>`}`;
 }
 function scoreRows(loserDev) {
-  return G.players.map((p) => {
+  return G.players.filter((p) => !isTour() || G.scores[p.dev]).map((p) => {
     const s = G.scores[p.dev] || { throws: 0, hits: 0 };
     const txt = s.done ? `${s.hits} Treffer${s.gaveUp ? ' (aufgegeben)' : s.left ? ' (weg)' : ''}` : `<span class="note">⏳ ${s.hits} Treffer · Wurf ${s.throws}/${THROWS}</span>`;
     return `<div class="rank ${p.dev === loserDev ? 'lose' : ''}"><span>${esc(p.name)}${p.dev === DEV ? ' <small class="note">(du)</small>' : ''}</span><b>${txt}</b></div>`;
@@ -386,11 +501,12 @@ function scoreRows(loserDev) {
 function vPlay() {
   const host = L.mode === 'host', s = myScore(), o = opponent();
   return `
-  <div class="icon-xl">🏓</div><h1 style="text-align:center">Fertig!</h1>
+  ${isTour() ? `<div class="progress">${esc(curStation().name)} · Station ${G.tour.cur + 1}/${G.tour.route.stations.length}</div>` : ''}
+  <div class="icon-xl">🏓</div><h1 style="text-align:center">${s ? 'Fertig!' : 'Gleich weiter'}</h1>
   <p class="sub" style="text-align:center">Du hast ${s ? s.hits : 0} von ${THROWS} getroffen.</p>
-  <div class="wait">⏳ Warte auf ${esc(o ? o.name : 'deinen Gegner')} …</div>
+  ${isTour() && !s ? `<div class="wait">⏳ Hier läuft gerade eine Runde. Du spielst ab der nächsten Station mit.</div>` : `<div class="wait">⏳ Warte auf ${isTour() ? 'die anderen' : esc(o ? o.name : 'deinen Gegner')} …</div>`}
   <section class="card"><h2>Stand</h2>${scoreRows(null)}</section>
-  ${host ? '<button class="ghost" data-act="force">Jetzt auswerten</button><button class="ghost" data-act="lobby">Duell abbrechen</button>' : ''}`;
+  ${host ? `<button class="ghost" data-act="force">Jetzt auswerten</button>${isTour() ? '' : '<button class="ghost" data-act="lobby">Duell abbrechen</button>'}` : ''}`;
 }
 function vResult() {
   const host = L.mode === 'host', P = G.players;
@@ -405,6 +521,80 @@ function vResult() {
   <section class="card"><h2>Ergebnis</h2>${scoreRows(loser ? loser.dev : null)}</section>
   ${host ? `<button class="big" data-act="again" ${P.length === 2 ? '' : 'disabled'}>Revanche 🍺</button><button class="ghost" data-act="lobby">Zur Lobby</button>`
     : `<div class="wait">⏳ ${esc(P[0].name)} kann eine Revanche starten …</div>`}`;
+}
+
+/* ---------- tour views (Sub PRD F-01) ---------- */
+const gameOf = (st) => GAMES[st.game] || { name: st.game, icon: '🎲' };
+function inviteCard() {
+  const qr = qrSvg(joinUrl());
+  return `<section class="card qr"><h2 style="margin:0">Freunde einladen</h2>${qr ? `<div class="box">${qr}</div>` : ''}<div class="bigcode">${esc(G.code)}</div>
+    <div class="note" style="text-align:center">QR-Code scannen oder Code eingeben</div>
+    <div class="row" style="width:100%"><button class="ghost" style="margin:0" data-act="copy">${L.ui.copied ? '✅ Kopiert' : '🔗 Link kopieren'}</button>${navigator.share ? '<button class="ghost" style="margin:0" data-act="share">📤 Teilen</button>' : ''}</div></section>`;
+}
+function routeRows() {
+  const t = G.tour, S = t.route.stations;
+  return S.map((s, i) => `<div class="st ${i < t.cur ? 'done' : i === t.cur && G.screen !== 'lobby' ? 'next' : ''}"><div class="n">${i < t.cur ? '✓' : i + 1}</div><div class="i"><b>${esc(s.name)}</b><small>${gameOf(s).icon} ${esc(gameOf(s).name)}</small></div></div>`).join('');
+}
+function notifyCard() {
+  const n = Tour.notifyState();
+  if (n === 'default') return '<button class="ghost" data-act="notify">🔔 Bei Ankunft benachrichtigen</button>';
+  if (n === 'denied') return '<p class="note">🔕 Benachrichtigungen sind aus. Die Ankunft siehst du hier in der App.</p>';
+  if (n === 'unsupported') return '<p class="note">🔕 Dieses Gerät zeigt keine Benachrichtigungen. Auf dem iPhone geht es nur aus der App auf dem Home-Bildschirm.</p>';
+  return '';
+}
+function tallyRows() {
+  return G.players.map((p) => {
+    const n = G.tour.tally[p.dev] || 0;
+    return `<div class="tally"><span><span class="dot ${p.online ? 'on' : ''}"></span> ${esc(p.name)}${p.dev === DEV ? ' <small class="note">(du)</small>' : ''}</span><span class="beers">${n ? '🍺'.repeat(Math.min(n, 10)) + (n > 10 ? ' ×' + n : '') : '<span class="note">noch nix</span>'}</span></div>`;
+  }).join('');
+}
+function vTourLobby() {
+  const host = L.mode === 'host', P = G.players, online = P.filter((p) => p.online).length;
+  return `
+  <h1>Büdchentour</h1>
+  ${host ? inviteCard() : ''}
+  <section class="card"><h2>Route: ${esc(G.tour.route.name)}</h2>${routeRows()}</section>
+  <section class="card"><h2>Spieler (${P.length}/${MAX_PLAYERS.tour})</h2>${playerRows()}</section>
+  ${notifyCard()}
+  ${host ? `<button class="big" data-act="tstart" ${online >= 2 ? '' : 'disabled'}>Tour starten 🍺</button>
+    ${online >= 2 ? '' : '<p class="note">Mindestens 2 Mitspieler, die gerade verbunden sind.</p>'}`
+    : `<div class="wait">⏳ Warte, bis ${esc(P[0].name)} die Tour startet …</div>`}`;
+}
+function vTour() {
+  const st = curStation(), host = L.mode === 'host', g = gameOf(st), n = G.tour.route.stations.length;
+  return `
+  <div class="progress">Station ${G.tour.cur + 1} von ${n}</div>
+  <h1>${esc(st.name)}</h1><div class="badge">${g.icon} ${esc(g.name)}</div>
+  <div class="dist" id="dist">…</div>
+  <div id="mapslot" class="card mapcard"></div>
+  ${DEBUG ? '<button class="ghost debug" data-act="fake">🐞 Ankunft vortäuschen</button>' : ''}
+  ${notifyCard()}
+  ${host ? '<button class="big" data-act="arrive">Wir sind da, Spiel starten</button>' : '<div class="wait">Sobald ein Handy am Kiosk ist, startet das Spiel bei allen.</div>'}
+  <section class="card"><h2>Strichliste</h2>${tallyRows()}</section>
+  <section class="card"><h2>Route</h2>${routeRows()}</section>
+  ${host ? '<button class="ghost" data-act="endtour">Tour beenden</button>' : ''}`;
+}
+function vTourResult() {
+  const R = G.tour.pending, st = curStation(), g = gameOf(st), host = L.mode === 'host';
+  if (!R) return `<div class="wait">Keine Ergebnisse.</div>${host ? '<button class="big" data-act="endtour">Tour beenden</button>' : ''}`;
+  const mine = R.loser === DEV;
+  return `
+  <div class="progress">${esc(st.name)} · ${g.icon} ${esc(g.name)}</div>
+  <div class="loser"><div style="font-size:54px">🍺</div><div class="disp">${mine ? 'Du gibst<br>einen aus!' : esc(R.loserName) + '<br>gibt einen aus!'}</div>
+    ${R.tie ? '<p class="note" style="margin:10px 0 0">Gleichstand ganz unten. Der Kronkorken hat entschieden.</p>' : ''}</div>
+  <section class="card"><h2>Ergebnis</h2>${R.scores.map((s, i) => `<div class="rank ${s.dev === R.loser ? 'lose' : ''}"><span>${i + 1}. ${esc(s.name)}${s.dev === DEV ? ' <small class="note">(du)</small>' : ''}</span><b>${s.hits} Treffer${s.gaveUp ? ' (aufgegeben)' : s.left ? ' (weg)' : ''}</b></div>`).join('')}</section>
+  ${host || mine ? '<button class="big" data-act="paid">Runde ist bestellt ✔</button>' : '<div class="wait">🍻 Prost! Weiter geht es, sobald die Runde bestellt ist.</div>'}`;
+}
+function vTourEnd() {
+  const t = G.tour, host = L.mode === 'host';
+  const ps = G.players.slice().sort((a, b) => (t.tally[b.dev] || 0) - (t.tally[a.dev] || 0));
+  const top = ps[0], topN = top ? t.tally[top.dev] || 0 : 0;
+  return `
+  <div class="icon-xl">🏆</div><h1 style="text-align:center">Tour vorbei!</h1>
+  ${topN ? `<div class="loser"><div class="note">Spender des Abends</div><div class="disp">${esc(top.name)}</div><div class="note">${topN} Runde${topN > 1 ? 'n' : ''} ausgegeben. Prost!</div></div>` : ''}
+  <section class="card"><h2>Strichliste</h2>${tallyRows()}</section>
+  <section class="card"><h2>Verlauf</h2>${t.log.length ? t.log.map((l) => `<div class="rank"><span>${esc(l.station)}<br><small class="note">${gameOf(l).icon} ${esc(gameOf(l).name)}</small></span><b>🍺 ${esc(l.loser)}</b></div>`).join('') : '<div class="wait">Keine Station gespielt.</div>'}</section>
+  ${host ? '<button class="big" data-act="tagain">Gleiche Route nochmal</button><button class="ghost" data-act="lobby">Zurück in die Lobby</button>' : ''}`;
 }
 
 /* ---------- events ---------- */
@@ -430,6 +620,15 @@ app.addEventListener('click', (e) => {
   L.ui.startErr = '';
   switch (a) {
     case 'host': readName(); startHost(false); return;
+    case 'tourhost': readName(); startHost(false, 'tour'); return;
+    case 'notify': Tour.askNotify().then(() => render()); return;
+    case 'fake': { const st = curStation(); if (st) Tour.fakeAt(st); return; }
+    case 'arrive':
+      if (!act({ a: 'arrive', st: G.tour.cur })) { L.ui.flash = 'Keine Verbindung. Kurz warten …'; render(); }
+      return;
+    case 'tstart': case 'tagain':
+      Tour.askNotify().finally(() => { if (!act({ a })) { L.ui.flash = 'Keine Verbindung. Kurz warten …'; render(); } });
+      return;
     case 'resume': readName(); startHost(true); return;
     case 'join': doJoin($('#jcode').value); return;
     case 'joinurl': doJoin(b.dataset.code); return;
@@ -450,7 +649,7 @@ app.addEventListener('click', (e) => {
     case 'share':
       try { navigator.share({ title: 'Beerpong Duell', text: 'Ich fordere dich zum Beerpong heraus. Raum ' + L.code + ' 🍻', url: joinUrl() }).catch(() => {}); } catch (err) { /* share sheet not available */ }
       return;
-    case 'start': case 'again': case 'force': case 'lobby':
+    case 'start': case 'again': case 'force': case 'lobby': case 'paid': case 'endtour':
       if (!act({ a })) { L.ui.flash = 'Keine Verbindung. Kurz warten …'; render(); }
       return;
     default:

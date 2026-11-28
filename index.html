@@ -10,6 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="Beerpong">
 <title>Beerpong Duell</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
@@ -62,6 +63,34 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 .qr .box{background:#fff;border-radius:12px;padding:6px;line-height:0}
 .qr .bigcode{font-family:"Bungee",system-ui,sans-serif;font-size:34px;letter-spacing:6px;color:var(--amber2)}
 .wait{text-align:center;color:var(--muted);padding:14px;border:1px dashed var(--line);border-radius:14px;margin-top:12px}
+/* kiosk tour */
+.progress{font-size:13px;color:var(--muted);letter-spacing:1px;text-transform:uppercase;margin-top:6px}
+.badge{display:inline-flex;gap:8px;align-items:center;background:#3a2a19;padding:8px 14px;border-radius:999px;font-weight:700}
+.dist{font-size:18px;margin:16px 0 6px;padding:14px;border-radius:14px;background:#130d07;border:1px dashed var(--line);text-align:center}
+.dist b{font-family:"Bungee",system-ui,sans-serif;font-weight:400;font-size:24px;color:var(--amber2)}
+.dist.here{border:2px solid var(--green);color:var(--green);font-weight:800}
+.mapcard{padding:0;overflow:hidden}
+.mapwrap{position:relative}
+.map{height:260px;background:#2a1d12}
+.mapnote{position:absolute;left:10px;top:10px;z-index:500;background:#000a;color:var(--muted);font-size:13px;padding:4px 8px;border-radius:8px}
+.mapcard>.mapnote{position:static;display:block;margin:10px}
+.leaflet-container{font:inherit}
+.leaflet-control-attribution{font-size:11px}
+.stm{display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #1a1006;font-weight:800;font-size:14px;color:#1a1006;background:#b49f80;box-shadow:0 2px 4px #0008}
+.stm.next{background:var(--amber);width:34px!important;height:34px!important;margin:-17px 0 0 -17px!important;font-size:16px}
+.stm.done{background:#6b5a44;color:#d9c9ae}
+.st{display:flex;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.st:first-of-type{border-top:0}
+.st .n{width:28px;height:28px;flex:none;border-radius:50%;background:#3a2a19;display:flex;align-items:center;justify-content:center;font-weight:800}
+.st.next .n{background:var(--amber);color:#1a1006}
+.st.done{color:var(--muted)}
+.st .i{display:flex;flex-direction:column}
+.st small{color:var(--muted)}
+.tally{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line)}
+.tally:first-of-type{border-top:0}
+.tally .dot{display:inline-block;vertical-align:middle}
+.debug{border-style:dashed;color:var(--amber2)}
+#toast{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:80;max-width:496px;margin:0 auto;background:var(--panel);border:2px solid var(--amber);border-radius:14px;padding:12px 14px;font-weight:700;color:var(--amber2);box-shadow:0 6px 20px #000a;text-align:center}
 /* game stage */
 #stage{position:fixed;inset:0;z-index:50;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
@@ -82,6 +111,7 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 </head>
 <body>
 <div id="app"></div>
+<div id="toast" role="status" hidden></div>
 <div id="stage" hidden>
   <canvas id="gl"></canvas>
   <canvas id="c"></canvas>
@@ -103,6 +133,7 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 </div>
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.min.js"></script>
+<script src="vendor/leaflet.js"></script>
 <!-- built from menu.js and throw.js by build.sh -->
 <script src="app.bundle.js"></script>
 </body>
