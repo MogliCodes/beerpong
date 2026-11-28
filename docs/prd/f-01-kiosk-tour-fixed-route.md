@@ -108,6 +108,9 @@ phone, and whoever hits least buys the round.
 | `sw.js` | Add Leaflet files to the cached shell, bump cache name. |
 | `.github/workflows/pages.yml` | Nothing expected (copies `vendor/` already). |
 | `scripts/tour-walk.mjs` (new) | Headless walkthrough of §8.2. Not deployed. |
+| `scan.js` (new) | In-app QR scanner (D-15): camera overlay, decoding, accepts only this app's codes. |
+| `vendor/jsqr.min.js`, `vendor/jsqr.LICENSE` (new) | QR decoder jsQR 1.4.0 (Apache-2.0), loaded on first scan. |
+| `scripts/qr-scan.mjs` (new) | Headless check of AC-15 with a fake camera. Not deployed. |
 
 ---
 
@@ -210,6 +213,7 @@ tour moves on until the last kiosk.
 | AC-12 | Fallback button | **Given** location unavailable **When** host taps "Wir sind da, Spiel starten" **Then** the round starts as in AC-06. | Must |
 | AC-13 | Route as data | **Given** `route.js` **When** a 4th station is added there **Then** the tour shows "von 4" with no other code change. | Must |
 | AC-14 | Desk walkthrough | Two tabs with `?net=bc` play all three stations to the end screen with no console errors. | Must |
+| AC-15 | Join by in-app scan | **Given** the start screen over HTTPS **When** the guest taps "QR-Code scannen" and films the QR code of a host's lobby (duel or tour) **Then** the guest is in that room without the page navigating, and the camera is off. **Given** a QR code of another site **Then** "Das ist kein Code dieser App" shows and nothing is joined. **Given** the camera is denied **Then** a message under the button says so and the code field still works. **Given** plain http **Then** no scan button, a note says why. | Must |
 
 ### 8.2 Verification
 
@@ -225,6 +229,14 @@ python3 -m http.server 8124 &   # not 8123, that one belongs to the dispatcher
 # Needs playwright 1.56.1 installed somewhere and its full Chromium.
 PLAYWRIGHT=<path>/node_modules/playwright/index.mjs node scripts/tour-walk.mjs http://localhost:8124/
 ```
+
+```bash
+# AC-15: fake camera in Chromium plays a JPEG of a QR code. Second argument: the same
+# server over the LAN address, for the plain-http case.
+PLAYWRIGHT=<path>/node_modules/playwright/index.mjs node scripts/qr-scan.mjs http://localhost:8124/ http://<lan-ip>:8124/
+```
+
+A fake camera is not an iPhone: AC-15 on a real iPhone home screen app is checked by hand.
 
 AC-13 is checked by hand: add a fourth station to `route.js` in a copy, build, and see
 "4 Kioske" on the start screen and "Station 1 von 4" on the tour screen.
@@ -271,6 +283,7 @@ AC-13 is checked by hand: add a fourth station to `route.js` in a copy, build, a
 | OSM tile server `tile.openstreetmap.org` | inbound | map tiles, only without WebGL | attribution, no bulk loading, browser cache only |
 | Browser Geolocation API | inbound | own position | only while the app is open and visible |
 | Notifications API via service worker | outbound | arrival notice | `registration.showNotification`; needs permission |
+| Camera via `getUserMedia` | inbound | in-app QR scan (D-15) | HTTPS only; iPhone home screen app asks again per app start; released on hit, cancel, or app to background |
 
 ### 10.3 Security and permissions
 
@@ -328,6 +341,7 @@ Map tiles are the one runtime load from a third party (Main PRD §5 exception).
 | D-12 | Join at any time; a round in progress keeps the players it started with. | 2026-11-28 | Friends arrive late on a tour. Changed during implementation: refusing a join mid-round would need a retry the PeerJS guest does not do. |
 | D-13 | Debug mode is on by default for now, `?debug=0` turns it off. To be removed later. | 2026-11-29 | Dennis: "baue bitte immer den debug zustand ein. den bauen wir später wieder aus". |
 | D-14 | Map style: OpenStreetMap data as vector tiles from OpenFreeMap (`tiles.openfreemap.org`, no key, no registration), drawn with MapLibre GL 5.24.1 inside Leaflet (plugin `@maplibre/maplibre-gl-leaflet` 0.1.4), both vendored. Own style in `map-style.js` in the app's brown and amber: water, parks, buildings, streets, street names; no POI symbols, no place names, no railways. Attribution "OpenFreeMap © OpenMapTiles © OpenStreetMap-Mitwirkende". Own position is a pulsing blue dot. Without WebGL the OSM standard tiles stay as fallback. Supersedes the tile part of D-07. | 2026-11-28 | Dennis asked for a reduced map in matching colours (T-09). A colour filter over OSM standard tiles keeps every symbol and label. CARTO basemaps now return an "API KEY REQUIRED" tile without a key (checked 2026-11-28); Stadia and MapTiler need an account. OpenFreeMap is free without key or limits, serves OSM data and lets the app choose every layer. |
+| D-15 | Join by scanning the host's QR code inside the app. A QR code scanned with the iPhone camera app always opens in Safari, never in the home screen app, and a web page cannot force that. The scanner accepts only this app's address with `?r=CODE` or a bare four-character code, extracts the code and joins; the address is never opened. Decoder: jsQR 1.4.0 vendored (Apache-2.0, 131 KB minified, 47 KB gzip), because Safari has no `BarcodeDetector`. Over plain http the button is hidden and a note says why. Scanning with the camera app keeps working as before. | 2026-11-28 | Dennis 2026-11-28 (T-11): "Ja, scanner in app". |
 
 ### Open questions
 
@@ -339,6 +353,7 @@ None blocking. Checks only possible on a real phone at a real kiosk are listed i
 
 | Version | Date | Author | Change |
 |---------|------|--------|--------|
+| 0.5 | 2026-11-29 | MogliCodes | D-15 and AC-15: in-app QR scanner (T-11). §5, §8.2, §10.2 extended. |
 | 0.4 | 2026-11-29 | MogliCodes | D-14: reduced map style from OpenFreeMap, pulsing own position (T-09). |
 | 0.3 | 2026-11-29 | MogliCodes | D-13: debug mode on by default. AC-08 and Flow 3 follow. |
 | 0.2 | 2026-11-28 | MogliCodes | D-05, D-08 confirmed by Dennis. BR-08 and D-12 changed during implementation. §8.2 names the real test script. |
