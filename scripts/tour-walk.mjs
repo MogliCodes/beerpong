@@ -80,8 +80,14 @@ async function inject(p, code, msg) {
 }
 const notifications = (p) => p.page.evaluate(() => window.__notes);
 const stageVisible = (p) => p.page.evaluate(() => !document.querySelector('#stage').hidden);
+// First start of a fresh ?dev= profile shows the name screen (D-17): type, save, menu.
+async function setName(page, name) {
+  await page.fill('#myname', name);
+  await page.click('[data-act="savename"]');
+  await page.waitForSelector('[data-act="editname"]');
+}
 async function join(p, code, name) {
-  await p.page.fill('#myname', name);
+  await setName(p.page, name);
   await p.page.fill('#jcode', code);
   await click(p, 'join');
 }
@@ -91,9 +97,8 @@ async function join(p, code, name) {
 const A = await phone('a', { geo: false, debug: true });
 const B = await phone('b', { geo: true, debug: false });
 const C = await phone('c', { geo: true, debug: true });
-await A.page.waitForSelector('[data-act="tourhost"]');
+await setName(A.page, 'Anna');
 await shot(A, '01-start');
-await A.page.fill('#myname', 'Anna');
 await click(A, 'tourhost');
 await waitText(A, 'Spieler (1/8)');
 const code = (await A.page.locator('.bigcode').innerText()).trim();
@@ -188,7 +193,7 @@ await shot(C, '09-end-scrolled');
 
 /* ---------- duel regression ---------- */
 const D = await phone('d'), E = await phone('e'), F = await phone('f');
-await D.page.fill('#myname', 'Dora');
+await setName(D.page, 'Dora');
 await click(D, 'host');
 await waitText(D, 'Spieler (1/2)');
 const dcode = (await D.page.locator('.bigcode').innerText()).trim();

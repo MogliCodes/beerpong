@@ -62,6 +62,12 @@ async function phone(c, dev, base = BASE) {
   await page.goto(base + '?net=bc&dev=' + dev);
   return page;
 }
+// First start of a fresh ?dev= profile shows the name screen (D-17): type, save, menu.
+async function setName(page, name) {
+  await page.fill('#myname', name);
+  await page.click('[data-act="savename"]');
+  await page.waitForSelector('[data-act="editname"]');
+}
 const text = (p) => p.locator('body').innerText();
 const waitText = (p, t, timeout = 8000) => p.waitForFunction((s) => document.body.innerText.toLowerCase().includes(s.toLowerCase()), t, { timeout });
 const liveTracks = (p) => p.evaluate(() => window.__streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState !== 'ended').length);
@@ -88,7 +94,7 @@ await filmQr(await foreignQrSvg('https://example.com/beerpong/?r=AB3K'));
 
 // Host opens a duel and shows its lobby QR.
 const host = await phone(ctx, 'h1');
-await host.fill('#myname', 'Hosti');
+await setName(host, 'Hosti');
 await host.click('[data-act="host"]');
 await host.waitForSelector('.qr .box svg');
 const code = (await host.locator('.bigcode').innerText()).trim();
@@ -97,7 +103,7 @@ await host.screenshot({ path: `${OUT}/qr-01-host-lobby.png` });
 
 // Guest: scanner button on the start screen.
 const guest = await phone(ctx, 'g1');
-await guest.fill('#myname', 'Gasti');
+await setName(guest, 'Gasti');
 check('scan button visible', await guest.locator('[data-act="scan"]').isVisible());
 await guest.screenshot({ path: `${OUT}/qr-02-guest-start.png` });
 
@@ -128,6 +134,7 @@ await host.screenshot({ path: `${OUT}/qr-05-host-with-guest.png` });
 const denyBrowser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--deny-permission-prompts'] });
 const ctxDenied = await denyBrowser.newContext(phoneOpts);
 const denied = await phone(ctxDenied, 'g2');
+await setName(denied, 'Gasti');
 await denied.click('[data-act="scan"]');
 try { await waitText(denied, 'Kamera nicht erlaubt'); check('denied camera explained', true); } catch (e) { check('denied camera explained', false, (await text(denied)).slice(0, 300)); }
 check('scanner closed on denial', (await denied.locator('#scanner').count()) === 0);
@@ -139,6 +146,7 @@ await denyBrowser.close();
 if (LAN) {
   const ctxLan = await browser.newContext(phoneOpts);
   const lan = await phone(ctxLan, 'g3', LAN);
+  await setName(lan, 'Gasti');
   check('http: no scan button', (await lan.locator('[data-act="scan"]').count()) === 0);
   check('http: note shown', (await text(lan)).includes('nur über https'));
   await lan.screenshot({ path: `${OUT}/qr-07-http-lan.png` });

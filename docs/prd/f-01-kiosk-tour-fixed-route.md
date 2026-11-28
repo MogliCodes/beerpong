@@ -111,6 +111,7 @@ phone, and whoever hits least buys the round.
 | `scan.js` (new) | In-app QR scanner (D-15): camera overlay, decoding, accepts only this app's codes. |
 | `vendor/jsqr.min.js`, `vendor/jsqr.LICENSE` (new) | QR decoder jsQR 1.4.0 (Apache-2.0), loaded on first scan. |
 | `scripts/qr-scan.mjs` (new) | Headless check of AC-15 with a fake camera. Not deployed. |
+| `scripts/name-prompt.mjs` (new) | Headless check of AC-16: name screen, reload, change, join link without a name. Not deployed. |
 
 ---
 
@@ -214,6 +215,7 @@ tour moves on until the last kiosk.
 | AC-13 | Route as data | **Given** `route.js` **When** a 4th station is added there **Then** the tour shows "von 4" with no other code change. | Must |
 | AC-14 | Desk walkthrough | Two tabs with `?net=bc` play all three stations to the end screen with no console errors. | Must |
 | AC-15 | Join by in-app scan | **Given** the start screen over HTTPS **When** the guest taps "QR-Code scannen" and films the QR code of a host's lobby (duel or tour) **Then** the guest is in that room without the page navigating, and the camera is off. **Given** a QR code of another site **Then** "Das ist kein Code dieser App" shows and nothing is joined. **Given** the camera is denied **Then** a message under the button says so and the code field still works. **Given** plain http **Then** no scan button, a note says why. | Must |
+| AC-16 | Name asked once | **Given** no saved name **When** the app opens **Then** only the name screen shows (field, "Speichern"), no menu. **Given** a blank name **Then** "Bitte gib einen Namen ein" and nothing is saved. **When** a name is saved **Then** it is trimmed (inner runs of spaces become one, at most 16 characters), the menu shows "Du spielst als <name>" with "Ändern", and after a reload, a room, a tour or "Verlassen" it is still there without typing. **Given** "Ändern" **Then** the field is prefilled, "Abbrechen" keeps the old name. **Given** a join link `?r=CODE` and no saved name **Then** the name screen names the room, and "Speichern und beitreten" lands in the room with no further tap. Each `?dev=` profile keeps its own name. | Must |
 
 ### 8.2 Verification
 
@@ -237,6 +239,13 @@ PLAYWRIGHT=<path>/node_modules/playwright/index.mjs node scripts/qr-scan.mjs htt
 ```
 
 A fake camera is not an iPhone: AC-15 on a real iPhone home screen app is checked by hand.
+
+```bash
+# AC-16: name screen, blank refused, trim, reload, change and cancel, join link without a name.
+PLAYWRIGHT=<path>/node_modules/playwright/index.mjs node scripts/name-prompt.mjs http://localhost:8124/
+```
+
+That the name survives closing the iPhone home screen app is checked by hand.
 
 AC-13 is checked by hand: add a fourth station to `route.js` in a copy, build, and see
 "4 Kioske" on the start screen and "Station 1 von 4" on the tour screen.
@@ -342,6 +351,7 @@ Map tiles are the one runtime load from a third party (Main PRD §5 exception).
 | D-13 | Debug mode is on by default for now, `?debug=0` turns it off. To be removed later. | 2026-11-29 | Dennis: "baue bitte immer den debug zustand ein. den bauen wir später wieder aus". |
 | D-14 | Map style: OpenStreetMap data as vector tiles from OpenFreeMap (`tiles.openfreemap.org`, no key, no registration), drawn with MapLibre GL 5.24.1 inside Leaflet (plugin `@maplibre/maplibre-gl-leaflet` 0.1.4), both vendored. Own style in `map-style.js` in the app's brown and amber: water, parks, buildings, streets, street names; no POI symbols, no place names, no railways. Attribution "OpenFreeMap © OpenMapTiles © OpenStreetMap-Mitwirkende". Own position is a pulsing blue dot. Without WebGL the OSM standard tiles stay as fallback. Supersedes the tile part of D-07. | 2026-11-28 | Dennis asked for a reduced map in matching colours (T-09). A colour filter over OSM standard tiles keeps every symbol and label. CARTO basemaps now return an "API KEY REQUIRED" tile without a key (checked 2026-11-28); Stadia and MapTiler need an account. OpenFreeMap is free without key or limits, serves OSM data and lets the app choose every layer. |
 | D-15 | Join by scanning the host's QR code inside the app. A QR code scanned with the iPhone camera app always opens in Safari, never in the home screen app, and a web page cannot force that. The scanner accepts only this app's address with `?r=CODE` or a bare four-character code, extracts the code and joins; the address is never opened. Decoder: jsQR 1.4.0 vendored (Apache-2.0, 131 KB minified, 47 KB gzip), because Safari has no `BarcodeDetector`. Over plain http the button is hidden and a note says why. Scanning with the camera app keeps working as before. | 2026-11-28 | Dennis 2026-11-28 (T-11): "Ja, scanner in app". |
+| D-17 | The player's name is asked once and kept. Without a saved name the app shows only a name screen with a "Speichern" button; the menu follows after saving. The name is written to `localStorage` (key `name`, per `?dev=` profile as before) only on "Speichern", no longer on every keystroke. The menu shows the name in one line with "Ändern" instead of a full field. A join link `?r=CODE` opened without a name asks the name first and then joins straight away. Storage stays per browser: Safari and the home screen app on the iPhone, and every address (public site, LAN test server, file), each keep their own name, and deleting the home screen icon deletes its storage; the app cannot share a name across them. | 2026-11-29 | Dennis (T-16): "baue ein, dass der name abgefragt wird, man ihn speichern kann und er im locale storage bleibt". Reproduced against the public site on 2026-11-29: the old code kept the name over reload, room, tour, leave and join link; no code path cleared it. The loss Dennis saw in the home screen app is most likely a new storage (icon removed and added again, or installed from another address), which a web page cannot prevent; asking once with an explicit save makes it a single tap. |
 
 ### Open questions
 
@@ -353,6 +363,7 @@ None blocking. Checks only possible on a real phone at a real kiosk are listed i
 
 | Version | Date | Author | Change |
 |---------|------|--------|--------|
+| 0.6 | 2026-11-29 | MogliCodes | D-17 and AC-16: name asked once and kept (T-16). §5, §8.2 extended. |
 | 0.5 | 2026-11-29 | MogliCodes | D-15 and AC-15: in-app QR scanner (T-11). §5, §8.2, §10.2 extended. |
 | 0.4 | 2026-11-29 | MogliCodes | D-14: reduced map style from OpenFreeMap, pulsing own position (T-09). |
 | 0.3 | 2026-11-29 | MogliCodes | D-13: debug mode on by default. AC-08 and Flow 3 follow. |

@@ -26,7 +26,10 @@ const ls = {
   del(k) { try { localStorage.removeItem(NS + k); } catch (e) { /* storage unavailable */ } },
 };
 const DEV = Q.get('dev') || ls.get('dev', null) || (() => { const d = 'd' + Math.random().toString(36).slice(2, 9); ls.set('dev', d); return d; })();
-let myName = ls.get('name', '');
+// The name is asked once and kept in localStorage (D-17). Until one is saved, the app shows only the name screen.
+const NAME_MAX = 16;
+const tidyName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim();
+let myName = tidyName(ls.get('name', ''));
 let G = null;                                    // shared room state, owned by the host
 const L = { mode: null, code: null, status: '', ui: {}, playRound: 0, doneHits: null, inGame: false, solo: false };
 let pendingRender = false;
@@ -426,11 +429,11 @@ document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender
 function render() {
   pendingRender = false;
   let h;
-  if (!L.mode) h = vStart();
+  if (!L.mode) h = needName() ? vName() : vStart();
   else if (!G) h = topbar() + vConnecting();
   else if (isTour()) h = topbar() + ({ lobby: vTourLobby, tour: vTour, play: vPlay, result: vTourResult, end: vTourEnd }[G.screen] || vTourLobby)();
   else h = topbar() + ({ lobby: vLobby, play: vPlay, result: vResult }[G.screen] || vLobby)();
-  const screen = L.mode ? (G ? G.screen : 'connecting') : 'start';
+  const screen = L.mode ? (G ? G.screen : 'connecting') : needName() ? 'name' : 'start';
   const keepScroll = L.ui.lastScreen === screen; L.ui.lastScreen = screen;
   const y = app.scrollTop;
   app.innerHTML = '<div class="wrap">' + h + '</div>';
@@ -448,12 +451,38 @@ function topbar() {
   return `<div class="topbar"><span><span id="netst">${stIcon()}</span> Raum <b>${esc(L.code)}</b>${L.mode === 'host' ? ' · Host' : ''}</span>
   <button class="mini" data-act="leave">${L.ui.leaveArm ? 'Wirklich verlassen?' : 'Verlassen'}</button></div>${L.ui.flash ? `<div class="msg err">${esc(L.ui.flash)}</div>` : ''}`;
 }
+const linkCode = () => (Q.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+function needName() { return !myName || !!L.ui.editName; }
+// First start (no saved name) or "Ändern": one field, one save button. A join link waits behind it.
+function vName() {
+  const first = !myName, r = first ? linkCode() : '';
+  const val = L.ui.nameDraft != null ? L.ui.nameDraft : myName;
+  return `
+  <h1 style="margin-top:14px">Beerpong<br>Duell 🍻</h1>
+  <p class="sub">${first ? (r ? `Du wurdest zu Raum <b>${esc(r)}</b> herausgefordert. Wie heißt du?` : 'Wie heißt du? Das sehen die anderen im Raum.') : 'Neuer Name für dieses Handy.'}</p>
+  <section class="card"><label class="f" for="myname" style="margin-top:0">Dein Name</label>
+    <input id="myname" maxlength="${NAME_MAX}" value="${esc(val)}" placeholder="z. B. Tim" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+    <div class="msg err" id="namemsg">${esc(L.ui.nameErr || '')}</div>
+    <button class="big" data-act="savename">${r ? 'Speichern und beitreten' : 'Speichern'}</button>
+    ${first ? '<p class="note" style="margin-bottom:0">Wird nur auf diesem Handy gespeichert. Ändern kannst du ihn später im Menü.</p>' : '<button class="ghost" data-act="cancelname">Abbrechen</button>'}</section>`;
+}
+function saveName() {
+  const el = $('#myname'), n = tidyName(el ? el.value : '');
+  if (!n) { L.ui.nameErr = 'Bitte gib einen Namen ein.'; L.ui.nameDraft = el ? el.value : ''; render(); $('#myname') && $('#myname').focus(); return; }
+  const first = !myName;
+  myName = n; ls.set('name', n);
+  L.ui.editName = false; L.ui.nameErr = ''; L.ui.nameDraft = null;
+  if (el) el.blur();
+  const r = first ? linkCode() : '';
+  if (r) { doJoin(r); return; } // came by link or camera scan: straight into the room
+  render();
+}
 function vStart() {
-  const saved = ls.get('hostG', null), r = (Q.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  const saved = ls.get('hostG', null), r = linkCode();
   return `
   <h1 style="margin-top:14px">Beerpong<br>Duell 🍻</h1>
   <p class="sub">Fordere jemanden heraus. Jeder wirft auf seinem Handy: 6 Becher, 6 Würfe. Wer weniger trifft, gibt einen aus.</p>
-  <section class="card"><label class="f" style="margin-top:0">Dein Name</label><input id="myname" maxlength="16" value="${esc(myName)}" placeholder="z. B. Tim" autocomplete="off"></section>
+  <div class="whoami"><span>Du spielst als <b id="mename">${esc(myName)}</b></span><button class="mini" data-act="editname">Ändern</button></div>
   ${r ? `<button class="big" data-act="joinurl" data-code="${esc(r)}">Herausforderung ${esc(r)} annehmen</button>` : ''}
   <section class="card"><h2>Herausfordern</h2>
     <p class="note" style="margin-top:0">Du bekommst einen Code und einen QR-Code. Dein Gegner tritt damit bei.</p>
@@ -607,19 +636,11 @@ function vTourEnd() {
 }
 
 /* ---------- events ---------- */
-function readName() {
-  const el = $('#myname');
-  if (el) { myName = el.value.trim().slice(0, 16); ls.set('name', myName); }
-  return true;
-}
 function doJoin(code) {
-  readName();
   if (!startJoin(code)) { L.ui.startErr = 'Der Code hat 4 Zeichen.'; render(); }
 }
-app.addEventListener('input', (e) => {
-  if (e.target.id === 'myname') { myName = e.target.value.trim().slice(0, 16); ls.set('name', myName); }
-});
 app.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'myname') { e.preventDefault(); saveName(); return; }
   if (e.key === 'Enter' && e.target.id === 'jcode') { e.target.blur(); doJoin(e.target.value); }
 });
 app.addEventListener('click', (e) => {
@@ -628,8 +649,11 @@ app.addEventListener('click', (e) => {
   const a = b.dataset.act;
   L.ui.startErr = ''; L.ui.scanErr = '';
   switch (a) {
-    case 'host': readName(); startHost(false); return;
-    case 'tourhost': readName(); startHost(false, 'tour'); return;
+    case 'savename': saveName(); return;
+    case 'editname': L.ui.editName = true; L.ui.nameErr = ''; L.ui.nameDraft = null; render(); return;
+    case 'cancelname': L.ui.editName = false; L.ui.nameErr = ''; L.ui.nameDraft = null; render(); return;
+    case 'host': startHost(false); return;
+    case 'tourhost': startHost(false, 'tour'); return;
     case 'notify': Tour.askNotify().then(() => render()); return;
     case 'fake': { const st = curStation(); if (st) Tour.fakeAt(st); return; }
     case 'arrive':
@@ -638,13 +662,13 @@ app.addEventListener('click', (e) => {
     case 'tstart': case 'tagain':
       Tour.askNotify().finally(() => { if (!act({ a })) { L.ui.flash = 'Keine Verbindung. Kurz warten …'; render(); } });
       return;
-    case 'resume': readName(); startHost(true); return;
+    case 'resume': startHost(true); return;
     case 'join': doJoin($('#jcode').value); return;
     case 'joinurl': doJoin(b.dataset.code); return;
     case 'scan':
       Scan.openScanner({ onCode: (code) => doJoin(code), onFail: (msg) => { L.ui.scanErr = msg; render(); } });
       return;
-    case 'solo': readName(); startSolo(); return;
+    case 'solo': startSolo(); return;
     case 'leave':
       if (L.ui.leaveArm) { leave(); return; }
       L.ui.leaveArm = true; render();
