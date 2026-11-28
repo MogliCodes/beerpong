@@ -1,6 +1,6 @@
 // Network first, cache as fallback: a fresh version always wins when online,
 // the last loaded version still opens (practice mode) when offline.
-const CACHE = 'beerpong-v2';
+const CACHE = 'beerpong-v3';
 const SHELL = [
   './', 'index.html', 'app.bundle.js', 'manifest.webmanifest',
   'vendor/peerjs.min.js', 'vendor/qrcode.min.js', 'vendor/bungee.woff2',
@@ -17,7 +17,7 @@ self.addEventListener('activate', (e) => {
       .then(() => self.clients.claim()),
   );
 });
-// Map tiles come from another origin and are left alone below: no caching, no prefetch (OSM tile policy).
+// Map tiles and fonts come from another origin and are left alone below: no caching, no prefetch.
 // Tapping the arrival notification brings the open app to the front.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

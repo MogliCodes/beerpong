@@ -206,7 +206,7 @@ check('AC-03 duel result', (await text(D)).includes('Revanche'));
 await shot(D, '10-duel-result');
 
 await browser.close();
-const real = errors.filter((e) => !/tile\.openstreetmap\.org/.test(e));
+const real = errors.filter((e) => !/tile\.openstreetmap\.org|tiles\.openfreemap\.org/.test(e));
 check('console errors', real.length === 0, real.join(' | '));
 if (errors.length !== real.length) console.log('ignored tile errors: ' + (errors.length - real.length));
 process.exit(failed ? 1 : 0);

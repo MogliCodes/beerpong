@@ -71,14 +71,25 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 .dist.here{border:2px solid var(--green);color:var(--green);font-weight:800}
 .mapcard{padding:0;overflow:hidden}
 .mapwrap{position:relative}
-.map{height:260px;background:#2a1d12}
+.map{height:260px;background:#1d140c}
 .mapnote{position:absolute;left:10px;top:10px;z-index:500;background:#000a;color:var(--muted);font-size:13px;padding:4px 8px;border-radius:8px}
 .mapcard>.mapnote{position:static;display:block;margin:10px}
 .leaflet-container{font:inherit}
-.leaflet-control-attribution{font-size:11px}
-.stm{display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #1a1006;font-weight:800;font-size:14px;color:#1a1006;background:#b49f80;box-shadow:0 2px 4px #0008}
-.stm.next{background:var(--amber);width:34px!important;height:34px!important;margin:-17px 0 0 -17px!important;font-size:16px}
-.stm.done{background:#6b5a44;color:#d9c9ae}
+.leaflet-container .leaflet-control-attribution{font-size:10px;background:#1d140ccc;color:var(--muted);border-top-left-radius:8px}
+.leaflet-container .leaflet-control-attribution a{color:var(--muted);text-decoration:underline;text-decoration-color:#b49f8066}
+.leaflet-bar a,.leaflet-bar a:hover{background:var(--panel);color:var(--amber2);border-bottom-color:var(--line)}
+.leaflet-bar{border:1px solid var(--line)!important;box-shadow:0 2px 6px #0008!important}
+/* stations: done = dim, later = outlined, next = filled amber with a glow */
+.stm{display:flex;align-items:center;justify-content:center;border-radius:50%;font-weight:800;font-size:13px;box-sizing:border-box}
+.stm.later{background:#22170e;border:2px solid #b49f80;color:#d9c9ae;box-shadow:0 2px 4px #0008}
+.stm.done{background:#3a2a19;border:2px solid #6b5a44;color:#8a7558}
+.stm.next{background:var(--amber);border:3px solid #fff4dc;color:#1a1006;width:36px!important;height:36px!important;margin:-18px 0 0 -18px!important;font-size:17px;box-shadow:0 0 0 5px #f5a52455,0 0 18px #f5a524aa}
+/* own position: pulsing dot */
+.me i,.me b{position:absolute;inset:0;border-radius:50%}
+.me b{background:#4aa3ff;border:3px solid #fff4dc;box-sizing:border-box;box-shadow:0 1px 4px #000a}
+.me i{background:#4aa3ff;animation:mepulse 2s ease-out infinite}
+@keyframes mepulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(3.4);opacity:0}}
+@media (prefers-reduced-motion:reduce){.me i{animation:none;transform:scale(2);opacity:.25}}
 .st{display:flex;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
 .st:first-of-type{border-top:0}
 .st .n{width:28px;height:28px;flex:none;border-radius:50%;background:#3a2a19;display:flex;align-items:center;justify-content:center;font-weight:800}
