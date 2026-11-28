@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" width="600" height="800" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+<rect width="300" height="400" fill="#1b120a"/>
+<path d="M34 400 V44 a30 30 0 0 1 30 -30 H236 a30 30 0 0 1 30 30 V400" fill="#2a1d12" stroke="#5a4127" stroke-width="3"/>
+<rect x="46" y="52" width="100" height="38" rx="19" fill="#4a3722"/>
+<!-- menu -->
+<rect x="70" y="40" width="186" height="320" rx="14" fill="#3a2a19"/>
+<rect x="86" y="62" width="110" height="10" rx="5" fill="#5e4730"/>
+<rect x="86" y="96" width="90" height="10" rx="5" fill="#5e4730"/>
+<rect x="86" y="130" width="120" height="10" rx="5" fill="#5e4730"/>
+<rect x="86" y="164" width="80" height="10" rx="5" fill="#5e4730"/>
+<text x="86" y="214" font-size="13.5" font-weight="600" fill="#f6ead6">Zum Startbildschirm</text>
+<text x="86" y="232" font-size="13.5" font-weight="600" fill="#f6ead6">hinzufügen</text>
+<rect x="76" y="192" width="174" height="52" rx="10" fill="none" stroke="#f5a524" stroke-width="4"/>
+<rect x="86" y="266" width="100" height="10" rx="5" fill="#5e4730"/>
+<rect x="86" y="300" width="70" height="10" rx="5" fill="#5e4730"/>
+<rect x="86" y="334" width="110" height="10" rx="5" fill="#5e4730"/>
+</svg>

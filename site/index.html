@@ -43,6 +43,22 @@ p{margin:0 0 12px}
 .shots li{scroll-snap-align:center;margin:0}
 .shots img{display:block;width:100%;height:auto;aspect-ratio:705/1200;border-radius:22px;border:1px solid var(--line);background:var(--panel);box-shadow:0 12px 30px #0009}
 .shots figcaption{margin-top:10px;font-size:14px;color:var(--muted);text-align:center}
+.how{margin-top:44px;max-width:600px}
+.how h2{font-family:"Bungee",system-ui,sans-serif;font-weight:400;font-size:26px;line-height:1.15;margin:0 0 12px;color:var(--amber2)}
+.os{margin-top:14px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.os summary{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;font-weight:700;cursor:pointer;list-style:none}
+.os summary::-webkit-details-marker{display:none}
+.os summary::after{content:"";width:9px;height:9px;border-right:2px solid var(--amber);border-bottom:2px solid var(--amber);transform:rotate(45deg);margin:-4px 4px 0 12px;transition:transform .15s}
+.os[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+.os summary:focus-visible{outline:3px solid var(--amber2);outline-offset:2px;border-radius:16px}
+.steps{list-style:none;margin:0;padding:0 16px 4px;counter-reset:s}
+.steps li{display:grid;grid-template-columns:104px 1fr;gap:14px;align-items:center;margin:0 0 14px;counter-increment:s}
+.steps img{display:block;width:100%;height:auto;aspect-ratio:3/4;border-radius:12px;border:1px solid var(--line);background:#1b120a}
+.steps p{margin:0;font-size:15px}
+.steps p::before{content:counter(s);display:inline-grid;place-items:center;width:24px;height:24px;margin-right:8px;border-radius:50%;background:var(--amber);color:#1a1006;font-weight:800;font-size:14px;vertical-align:1px}
+.os .tip{margin:0;padding:0 16px 16px;font-size:14px;color:var(--muted)}
+.desk{font-size:14px;color:var(--muted);margin-top:14px}
+.fine a{color:var(--amber2)}
 footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 footer a{color:var(--muted)}
 @media (min-width:760px){
@@ -50,8 +66,11 @@ footer a{color:var(--muted)}
   .hero p{font-size:19px}
   .hero .fine{font-size:15px}
   .shots{margin:48px 0 0;padding:0;grid-auto-flow:row;grid-template-columns:repeat(3,1fr);gap:28px;overflow:visible}
+  .how{max-width:none;margin-top:64px}
+  .how-os{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+  .how-os .os{margin-top:0}
 }
-@media (prefers-reduced-motion:reduce){.cta{transition:none}}
+@media (prefers-reduced-motion:reduce){.cta,.os summary::after{transition:none}}
 </style>
 </head>
 <body>
@@ -63,7 +82,7 @@ footer a{color:var(--muted)}
     <p>Fordere jemanden per Code oder QR-Code heraus. Wer nach sechs Würfen weniger trifft, gibt einen aus.</p>
     <p>Oder lauft zusammen die Büdchentour Köln ab. Die Karte zeigt drei Kioske, an jedem wird gespielt.</p>
     <a class="cta" href="../">Jetzt spielen</a>
-    <p class="fine">Läuft im Browser, ohne Installation. Ab 18.</p>
+    <p class="fine">Läuft im Browser, ohne App Store. <a href="#homescreen">Am besten auf dem Homescreen speichern.</a> Ab 18.</p>
   </section>
 
   <ul class="shots">
@@ -72,7 +91,46 @@ footer a{color:var(--muted)}
     <li><figure style="margin:0"><img src="img/tour.jpg" width="705" height="1200" loading="lazy" alt="Büdchentour: Karte von Köln mit drei Kiosken und Entfernung zur nächsten Station"><figcaption>Büdchentour mit Karte</figcaption></figure></li>
   </ul>
 
+  <section class="how" id="homescreen" aria-labelledby="how-h">
+    <h2 id="how-h">Auf dem Homescreen speichern</h2>
+    <p>Dann startest du Beerpong Duell über ein eigenes Symbol, wie eine App, im ganzen Bildschirm ohne Adressleiste. Auf dem iPhone bekommst du die Meldung bei Ankunft am Kiosk nur so.</p>
+    <div class="how-os">
+      <details class="os" id="os-ios" open>
+        <summary>iPhone (Safari)</summary>
+        <ol class="steps">
+          <li><img src="img/howto/ios-1.svg" width="600" height="800" loading="lazy" alt="Zeichnung: Leiste unten in Safari, die drei Punkte rechts neben der Adresse sind markiert"><p>Tippe unten auf die drei Punkte neben der Adresse, dann auf „Teilen“. Siehst du das Teilen-Symbol (Quadrat mit Pfeil nach oben) direkt, tippe gleich darauf.</p></li>
+          <li><img src="img/howto/ios-2.svg" width="600" height="800" loading="lazy" alt="Zeichnung: Teilen-Menü, der Eintrag „Zum Home-Bildschirm“ ist markiert"><p>Wisch in der Liste nach unten und tippe auf „Zum Home-Bildschirm“. Je nach iOS-Version heißt der Eintrag „Zu Home-Bildschirm hinzufügen“.</p></li>
+          <li><img src="img/howto/ios-3.svg" width="600" height="800" loading="lazy" alt="Zeichnung: Fenster mit Symbol und Name Beerpong, Schalter „Als Web-App öffnen“ an, „Hinzufügen“ oben rechts markiert"><p>Lass „Als Web-App öffnen“ eingeschaltet und tippe auf „Hinzufügen“.</p></li>
+        </ol>
+        <p class="tip">Den QR-Code deines Gegners scannst du danach in der App mit „QR-Code scannen“. Mit der Kamera-App gescannt, öffnet sich der Link in Safari statt in der App.</p>
+      </details>
+      <details class="os" id="os-android" open>
+        <summary>Android (Chrome)</summary>
+        <ol class="steps">
+          <li><img src="img/howto/android-1.svg" width="600" height="800" loading="lazy" alt="Zeichnung: Adressleiste oben in Chrome, die drei Punkte rechts sind markiert"><p>Tippe oben rechts auf die drei Punkte.</p></li>
+          <li><img src="img/howto/android-2.svg" width="600" height="800" loading="lazy" alt="Zeichnung: Chrome-Menü, der Eintrag „Zum Startbildschirm hinzufügen“ ist markiert"><p>Tippe auf „Zum Startbildschirm hinzufügen“. In neueren Versionen steht dort „App installieren“ oder „Installieren und Verknüpfung erstellen“.</p></li>
+          <li><img src="img/howto/android-3.svg" width="600" height="800" loading="lazy" alt="Zeichnung: Fenster „App installieren“, der Knopf „Installieren“ ist markiert"><p>Bestätige mit „Installieren“.</p></li>
+        </ol>
+      </details>
+    </div>
+    <p class="desk" id="how-desk">Öffne diese Seite auf dem Handy, dort speicherst du das Spiel.</p>
+  </section>
+
   <footer>Karte: <a href="https://openfreemap.org">OpenFreeMap</a>, © <a href="https://openmaptiles.org">OpenMapTiles</a>, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende. Bitte trink verantwortungsvoll.</footer>
 </main>
+<script>
+// Show the guide for this phone first and fold the other one away. Desktop keeps both open.
+(function () {
+  var ua = navigator.userAgent;
+  var ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var android = /Android/.test(ua);
+  if (!ios && !android) return;
+  var mine = document.getElementById(ios ? 'os-ios' : 'os-android');
+  var other = document.getElementById(ios ? 'os-android' : 'os-ios');
+  mine.parentNode.insertBefore(mine, mine.parentNode.firstElementChild);
+  other.open = false;
+  document.getElementById('how-desk').hidden = true;
+})();
+</script>
 </body>
 </html>

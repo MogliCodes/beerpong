@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" width="600" height="800" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+<rect width="300" height="400" fill="#1b120a"/>
+<!-- phone, bottom half -->
+<path d="M34 0 V350 a36 36 0 0 0 36 36 H230 a36 36 0 0 0 36 -36 V0" fill="#2a1d12" stroke="#5a4127" stroke-width="3"/>
+<rect x="56" y="30" width="188" height="14" rx="4" fill="#3a2a19"/>
+<rect x="56" y="56" width="150" height="14" rx="4" fill="#3a2a19"/>
+<rect x="56" y="92" width="188" height="120" rx="10" fill="#3a2a19"/>
+<rect x="56" y="226" width="120" height="14" rx="4" fill="#3a2a19"/>
+<!-- bottom bar -->
+<rect x="50" y="290" width="52" height="44" rx="22" fill="#4a3722"/>
+<path d="M82 302 l-9 10 9 10" fill="none" stroke="#b49f80" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="108" y="290" width="88" height="44" rx="22" fill="#4a3722"/>
+<text x="152" y="317" text-anchor="middle" font-size="13" fill="#b49f80">moglicodes…</text>
+<rect x="202" y="290" width="48" height="44" rx="22" fill="#4a3722"/>
+<circle cx="214" cy="312" r="3.2" fill="#f6ead6"/><circle cx="226" cy="312" r="3.2" fill="#f6ead6"/><circle cx="238" cy="312" r="3.2" fill="#f6ead6"/>
+<circle cx="226" cy="312" r="34" fill="none" stroke="#f5a524" stroke-width="4"/>
+<text x="226" y="268" text-anchor="middle" font-size="15" font-weight="700" fill="#ffcf66">tippen</text>
+</svg>
