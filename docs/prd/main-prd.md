@@ -1,6 +1,6 @@
 # Beerpong Duell: Main PRD
 
-**Last updated:** 2026-11-28
+**Last updated:** 2026-11-29
 **Author:** MogliCodes
 **Code read at:** `MogliCodes/beerpong` @ `main` `de705d8`, 2026-11-28
 
@@ -73,6 +73,7 @@ building blocks.
 | F-02 | More minigames | Flunkyball and others; each station picks its game. | Later | none yet |
 | F-03 | Freely planned routes | The group picks or plans its own kiosks. | Later | none yet |
 | F-04 | AR mode | Throw in augmented reality as an extra mode. | Later | none yet |
+| F-05 | Race game in rooms | Second game next to beer pong: the host picks it in the room lobby, up to six phones run the same side-scrolling course ("Büdchenlauf"), ranking at the end. Not in the tour. | Must | [f-05-race-game-in-rooms.md](f-05-race-game-in-rooms.md) |
 
 ## 9. Decisions
 
@@ -92,4 +93,5 @@ building blocks.
 
 | Version | Date | Author | Change |
 |---------|------|--------|--------|
+| 0.2 | 2026-11-29 | MogliCodes | F-05 race game in rooms (T-17). Numbered F-05 because F-02 is already "More minigames". |
 | 0.1 | 2026-11-28 | MogliCodes | Initial version, derived from Dennis' brief T-07, `menu.js`, `throw.js`, the single-file tour draft. |
