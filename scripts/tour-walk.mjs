@@ -195,13 +195,18 @@ await shot(C, '09-end-scrolled');
 const D = await phone('d'), E = await phone('e'), F = await phone('f');
 await setName(D.page, 'Dora');
 await click(D, 'host');
-await waitText(D, 'Spieler (1/2)');
+await waitText(D, 'Spieler (1/6)');
 const dcode = (await D.page.locator('.bigcode').innerText()).trim();
 await join(E, dcode, 'Emil');
-await waitText(D, 'Spieler (2/2)');
+await waitText(D, 'Spieler (2/6)');
+// Since F-05 (D-20) a third may join a room; with three, beer pong is a round for all.
+// Leaving brings back the duel of two, which must play as before.
 await join(F, dcode, 'Fritz');
-await waitText(F, 'schon voll');
-check('AC-03 full', (await text(F)).includes('Ein Duell hat genau zwei Spieler'));
+await waitText(D, 'Spieler (3/6)');
+check('AC-03 third joins, round for all', (await text(D)).includes('Beerpong starten'));
+await F.page.click('[data-act="leave"]'); await F.page.click('[data-act="leave"]');
+await waitText(D, 'Spieler (2/6)');
+check('AC-03 two again: duel', (await text(D)).includes('Duell starten'));
 await click(D, 'start');
 for (const p of [D, E]) await p.page.waitForFunction(() => !document.querySelector('#stage').hidden, null, { timeout: 8000 });
 await inject(D, dcode, { a: 'done', round: 1, hits: 4 });

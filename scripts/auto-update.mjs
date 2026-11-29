@@ -2,7 +2,7 @@
 // Builds the site several times with different version ids, serves them from a local server that
 // lets the browser cache like GitHub Pages does (max-age=600, ETag), and swaps the served version
 // while a phone page is open. "Coming back to the front" is a visibilitychange event.
-// Checks: reload on the start screen, no reload during a solo game, a room, the name screen or
+// Checks: reload on the start screen, no reload during a solo game or a solo race (F-05), a room, the name screen or
 // typing (but right after), the service worker cache follows the version, no reload loop when the server announces
 // a version it does not deliver, offline keeps the loaded version, file:// and plain http still work.
 // A headless Chromium is not an iPhone: the home screen app on a real iPhone is checked by hand.
@@ -34,7 +34,7 @@ function check(id, ok, info) {
 
 // ---- build one site per version ----
 const TMP = mkdtempSync(join(tmpdir(), 'bp-update-'));
-const VERS = ['t13-a', 't13-b', 't13-c', 't13-d', 't13-e', 't13-f'];
+const VERS = ['t13-a', 't13-b', 't13-r', 't13-c', 't13-d', 't13-e', 't13-f'];
 const SITE = {};
 for (const v of VERS) {
   SITE[v] = join(TMP, v);
@@ -108,6 +108,18 @@ check('start screen reloads to B', await reloadedTo(page, 't13-b', 12000), await
 await page.waitForFunction(() => caches.keys().then((k) => k.length === 1 && k[0] === 'beerpong-t13-b'), null, { timeout: 8000 }).catch(() => {});
 check('worker of B took over: only its cache is left', JSON.stringify(await cacheNames(page)) === '["beerpong-t13-b"]', JSON.stringify(await cacheNames(page)));
 await page.screenshot({ path: join(OUT, 'update-2-version-b.png') });
+
+// 2b. R is published during a solo race (F-05): no reload; giving up loads R. The race file is
+// fetched with the running version in its address, so a cache cannot hand out an older one.
+S.hits = [];
+await page.click('[data-act="racesolo"]');
+await page.waitForFunction(() => window.__bt && window.__bt.Game && document.querySelector('#rloading').hidden, null, { timeout: 10000 });
+check('race file loaded on first race', S.hits.includes('/race.js'), S.hits.filter((h) => h.includes('race')).join(','));
+serve('t13-r');
+await mark(page); await toFront(page); await sleep(3000);
+check('no reload during a race', await marked(page) && await page.isVisible('#rstage'));
+await page.click('#rabort'); // solo: ends at once
+check('after the race it reloads to R', await reloadedTo(page, 't13-r', 12000), await ver(page));
 
 // 3. C is published during a solo game: no reload; back on the start screen it loads.
 await page.click('[data-act="solo"]');

@@ -204,7 +204,7 @@ tour moves on until the last kiosk.
 |----|-----------|---------------------|----------|
 | AC-01 | Tour entry | **Given** the start screen **When** I tap "Büdchentour starten" **Then** a tour lobby with code, QR, the three stations and "Spieler (1/8)" appears. | Must |
 | AC-02 | More than two join | **Given** a tour lobby **When** a 2nd and 3rd phone join **Then** all three appear, and "Tour starten" is enabled. | Must |
-| AC-03 | Duel unchanged | **Given** a duel room with two players **When** a third joins **Then** it sees "schon voll", and a duel plays to the result as before. | Must |
+| AC-03 | Duel unchanged | **Given** a duel room with two players **Then** a duel plays to the result as before. **When** a third joins **Then** the room offers a beer pong round for all (changed by F-05 D-20; before F-05 the third saw "schon voll"). | Must |
 | AC-04 | Map | **Given** the tour screen **Then** a map shows three numbered stations, the next one highlighted, and the text "© OpenStreetMap-Mitwirkende". | Must |
 | AC-05 | Distance | **Given** a position 500 m from the next station **Then** the screen says "Noch 500 m" (±5 m). | Must |
 | AC-06 | Arrival starts the round | **Given** the tour screen **When** one phone's position is within 40 m **Then** every phone enters the beer pong game of that station. | Must |
@@ -374,6 +374,7 @@ None blocking. Checks only possible on a real phone at a real kiosk are listed i
 
 | Version | Date | Author | Change |
 |---------|------|--------|--------|
+| 0.8 | 2026-11-29 | MogliCodes | AC-03 follows F-05 D-20: a third phone joins a room, beer pong with three is a round for all. |
 | 0.7 | 2026-11-29 | MogliCodes | D-16 and AC-17: the app loads new versions by itself (T-13). §5, §8.2 extended. |
 | 0.6 | 2026-11-29 | MogliCodes | D-17 and AC-16: name asked once and kept (T-16). §5, §8.2 extended. |
 | 0.5 | 2026-11-29 | MogliCodes | D-15 and AC-15: in-app QR scanner (T-11). §5, §8.2, §10.2 extended. |

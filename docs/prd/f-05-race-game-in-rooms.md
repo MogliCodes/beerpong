@@ -93,12 +93,14 @@ who won and who buys the next round. The kiosk tour stays with Beerpong.
 | Path | Change |
 |------|--------|
 | `menu.js` | Room field `game`; game table with name, icon, player limit, loader; lobby game choice; race round (seed, colours, `pos` messages, ranking, solo result); start screen card. |
+| `race-load.js` (new) | Loads `race.js` once (with `?v=<version>`), hands its `Game` over, puts `window.Game` back; landscape lock and release. In the bundle. |
 | `race.js` (new) | Copy of the prototype's `game.js`, ids `c`/`abort` renamed to `rc`/`rabort`. Not in the bundle, loaded by a script tag on first run. |
 | `index.html` | Second stage `#rstage` with canvas, abort button, turn prompt; styles for game choice, ranking, colour dots. |
 | `sw.js` | `race.js` in the offline list. |
 | `build.sh` | Copy `race.js` into the site. The loader appends `?v=<version>` itself. |
 | `manifest.webmanifest` | `orientation` per D-21. |
 | `scripts/race-room.mjs` (new) | Headless check of §8. Not deployed. |
+| `scripts/tour-walk.mjs`, `scripts/name-prompt.mjs`, `scripts/auto-update.mjs`, F-01 AC-03 | Room limit 6 and the third player (D-20); no reload during a solo race. |
 | `docs/prd/main-prd.md` | Row F-05, changelog. |
 
 `.github/workflows/pages.yml` needs no change: it runs `build.sh`, which stamps the version and copies the files.
@@ -164,8 +166,8 @@ who won and who buys the next round. The kiosk tour stays with Beerpong.
 |----|-----------|---------------------|----------|
 | AC-18 | Game choice | **Given** a room lobby **When** the host taps "Büdchenlauf" **Then** every phone in the room shows the run's rules, "Spieler (n/6)" and the host's start button "Lauf starten 🍺"; tapping "Beerpong" brings back the duel lobby. A guest has no game buttons. | Must |
 | AC-19 | Race for three | **Given** three phones in a room with the run **When** the host starts **Then** all three run the same seed, each sees two shadows, and after the last one is through every phone shows the same ranking of three with winner and "gibt die nächste Runde aus". "Nochmal" starts a new seed, "Zur Lobby" returns to the lobby. | Must |
-| AC-20 | Beerpong with three | Per card 1: **Given** three in the room and Beerpong chosen **Then** either the round for all (D-20 a) or a disabled start with a note (D-20 b). **Given** two **Then** the duel as today. | Must |
-| AC-21 | Turn prompt | **Given** a phone in portrait **When** the run starts **Then** "Handy quer halten" covers the screen; turned sideways the run is visible. The menu before and after stays portrait layout. | Must |
+| AC-20 | Beerpong with three | **Given** three in the room and Beerpong chosen **When** the host taps "Beerpong starten" **Then** everyone throws, the result ranks all three and the one with fewest hits "gibt einen aus", with "Nochmal" and "Zur Lobby". **Given** two **Then** the duel lobby, "Duell starten" and the duel result with "Revanche" as today. | Must |
+| AC-21 | Turn prompt | **Given** a phone in portrait **When** the run starts **Then** "Handy quer halten" covers the screen and ✕ stays tappable above it; turned sideways the run is visible. The menu before and after stays portrait layout. | Must |
 | AC-22 | Lazy load | **Given** a fresh start **Then** `race.js` is not requested; **When** the first run starts **Then** it is requested once. Start bundle size before and after is stated in the report. | Must |
 | AC-23 | Same course | **Given** `?race=1&seed=7&auto=1&autobeer=4` **Then** the autopilot finishes in 1:50,7 with 0 falls, as in the prototype; the passive run with seed 7 has 43 falls. | Must |
 | AC-24 | From disk and offline | **Given** `index.html` opened from disk **Then** "Alleine laufen" runs. **Given** the site was loaded once over https **Then** `race.js` is in the offline cache. | Must |
@@ -176,15 +178,16 @@ who won and who buys the next round. The kiosk tour stays with Beerpong.
 ```bash
 ./build.sh
 python3 -m http.server 8131 &   # not 8123 or 8130, those belong to the dispatcher
-# three pages of one browser context, ?net=bc&dev=a|b|c&auto=1&bgloop=1&fast=1, phone viewport
-# portrait and landscape; walks AC-18..AC-22, AC-25 and a duel; screenshots to shots/race/,
-# exit code 1 on a failed check or a console error.
+# four pages of one browser context, ?net=bc&dev=a|b|c|d&auto=1&bgloop=1&fast=1, phone viewport
+# portrait and landscape; walks AC-18..AC-25, a late join, beer pong for three and a duel;
+# AC-23 runs the long course twice on a sped-up clock; screenshots to shots/race/,
+# exit code 1 on a failed check or a console error. --no-course skips AC-23.
 PLAYWRIGHT=<path>/node_modules/playwright/index.mjs node scripts/race-room.mjs http://localhost:8131/
-# existing scripts, unchanged
+# existing scripts
 node scripts/tour-walk.mjs … ; node scripts/qr-scan.mjs … ; node scripts/name-prompt.mjs … ; node scripts/auto-update.mjs
 ```
 
-AC-23 with the helper `lauf.js` / `passiv.js` against the app address. Real phones (rotation, smoothness, PeerJS between phones, iPhone home screen app) are checked by hand.
+Real phones (rotation, smoothness, PeerJS between phones, iPhone home screen app) are checked by hand.
 
 ---
 
@@ -223,20 +226,22 @@ AC-23 with the helper `lauf.js` / `passiv.js` against the app address. Real phon
 |----|----------|------|-----------|
 | D-18 | A non-tour room carries `game` (`beerpong` default, `race`). The host picks it in the lobby, everyone sees it. Rooms saved by an older version have no `game`: Beerpong. | 2026-11-29 | Brief T-17: "Raum eröffnen, Spiel wählen". |
 | D-19 | In the app the run is called "Büdchenlauf" with 🏃. | 2026-11-29 | "Büdchentour" is already the kiosk tour in the app; two things with one name confuse players. |
-| D-20 | Beerpong with three or more players in the room: **open, card 1 (Q-02)**. Proposal (a): everyone throws 6, fewest hits buys, like a tour kiosk (code exists, F-01 D-09). With two it stays the duel as today. | 2026-11-29 | |
-| D-21 | Orientation: **open, card 2 (Q-03)**. Proposal: manifest `orientation` from `portrait` to `any`; the run tries `screen.orientation.lock('landscape')` (works in the installed Android app) and always shows the turn prompt while the phone is upright. | 2026-11-29 | With `portrait` in the manifest the installed Android app cannot turn by itself. iOS ignores the manifest orientation and has no `lock()` (to be confirmed on a real iPhone): there the screen turns with the phone unless the rotation lock in the Control Centre is on, and the prompt says so. |
+| D-20 | Beerpong with three or more players in the room is a round for all: everyone online throws 6, fewest hits buys, random draw among tied, like a tour kiosk (F-01 D-09). With two it stays the duel as today. Whether a round is a group round is fixed when it starts. Changes F-01 AC-03: a third phone is no longer refused. | 2026-11-29 | Dennis 2026-11-29: "a". |
+| D-21 | Manifest `orientation` from `portrait` to `any`. The run asks for `screen.orientation.lock('landscape')` (the installed Android app allows it; browsers and iOS refuse, silently) and releases it at the end. While the phone is upright a turn prompt covers the run, with a hint on the iPhone rotation lock; ✕ stays above it. | 2026-11-29 | Dennis 2026-11-29: "ja". With `portrait` in the manifest the installed Android app cannot turn by itself. iOS ignores the manifest orientation and has no `lock()` (to be confirmed on a real iPhone): there the screen turns with the phone unless the rotation lock in the Control Centre is on, and the prompt says so. |
 | D-22 | The app keeps its own room layer, name (F-01 D-17), QR, scanner, link, share, resume and version note. From the prototype's `menu.js` only the race parts move over: colours, seed, `pos` messages, ranking, solo result, rules. Its name field, start screen, network code and `busy` reject are dropped. | 2026-11-29 | No second copy of the network code. |
 | D-23 | `race.js` is a separate file loaded on first run, not part of the bundle; it stays a classic script so it loads from disk too. | 2026-11-29 | Brief point 4, like MapLibre (F-01 D-14). |
 | D-24 | Test parameters: `?race=1` starts "Alleine laufen" straight away (prototype `?solo=1`; the app's `?solo` is beer pong practice). `drunk`, `kiosk`, `auto`, `autobeer`, `fast`, `seed`, `god`, `bgloop`, `portrait`, `net=bc`, `dev` work as in the prototype, because `race.js` reads them from the address itself. | 2026-11-29 | Keeps the helper scripts usable. |
 | D-25 | Joining during a race is allowed; the newcomer waits and runs the next round. | 2026-11-29 | Same as the tour (F-01 D-12); the prototype's retry on `busy` is not needed then. |
+| D-26 | A guest leaving sends a duel back to the lobby as before; a race or a group round keeps its screen, so the others keep their ranking. | 2026-11-29 | Found by the check script: one person leaving took the ranking away from everyone. |
+| D-27 | Merge and push after passing checks without asking again, for this feature. | 2026-11-29 | Dennis 2026-11-29: "ja" (Q-04). |
 
 ### Open questions
 
 | ID | Question | Owner | Blocks |
 |----|----------|-------|--------|
-| Q-02 | D-20: Beerpong for three or more as a round for all, or start disabled until two are left? | Dennis | W-01 |
-| Q-03 | D-21: lift the portrait lock in the manifest? | Dennis | W-02 |
-| Q-04 | Merge and push after passing checks without asking again? | Dennis | publishing |
+| Q-02 | Answered 2026-11-29, see D-20. | Dennis | |
+| Q-03 | Answered 2026-11-29, see D-21. | Dennis | |
+| Q-04 | Answered 2026-11-29, see D-27. | Dennis | |
 
 ---
 
@@ -244,4 +249,5 @@ AC-23 with the helper `lauf.js` / `passiv.js` against the app address. Real phon
 
 | Version | Date | Author | Change |
 |---------|------|--------|--------|
+| 0.2 | 2026-11-29 | MogliCodes | Q-02 to Q-04 answered by Dennis (D-20, D-21, D-27). D-26 from the check script. AC-20, AC-21 made concrete. |
 | 0.1 | 2026-11-29 | MogliCodes | Initial version from brief T-17, app `menu.js`, prototype `index.html`, `game.js`, `menu.js`. |

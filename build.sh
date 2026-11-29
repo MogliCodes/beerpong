@@ -1,7 +1,8 @@
 #!/bin/sh
 # Packs menu.js, throw.js and the vendored three.js into one classic script,
 # so index.html also works when opened directly from disk (file://).
-# Run after every change to menu.js or throw.js.
+# Run after every change to menu.js or throw.js. race.js (F-05) is not bundled: it is copied
+# as is and loaded on the first run.
 #
 # Every build carries a version id (D-16): short commit hash plus commit time (UTC),
 # or VERSION from the environment. It goes into the bundle and into version.json,
@@ -25,7 +26,7 @@ echo "version $VERSION"
 OUT=$1
 rm -rf "$OUT"; mkdir -p "$OUT"
 # Only what the browser loads, no build script or repo metadata.
-cp -R index.html app.bundle.js version.json manifest.webmanifest sw.js icons vendor v1-2d site "$OUT/"
+cp -R index.html app.bundle.js race.js version.json manifest.webmanifest sw.js icons vendor v1-2d site "$OUT/"
 touch "$OUT/.nojekyll"
 # A new cache name per version makes the browser install the new service worker and drop
 # the old cache; the query string makes even a cache that ignores the worker fetch the new bundle.

@@ -6,7 +6,7 @@
 const VERSION = 'dev';
 const CACHE = 'beerpong-' + VERSION;
 const SHELL = [
-  './', 'index.html', 'app.bundle.js', 'manifest.webmanifest',
+  './', 'index.html', 'app.bundle.js', 'race.js', 'manifest.webmanifest',
   'vendor/peerjs.min.js', 'vendor/qrcode.min.js', 'vendor/jsqr.min.js', 'vendor/bungee.woff2',
   'vendor/leaflet.js', 'vendor/leaflet.css',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

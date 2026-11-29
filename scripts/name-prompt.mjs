@@ -82,7 +82,7 @@ check('change: new name after reload', (await A.locator('#mename').innerText()) 
 
 /* ---------- join link without a name ---------- */
 await A.click('[data-act="host"]');
-await waitText(A, 'Spieler (1/2)');
+await waitText(A, 'Spieler (1/6)'); // a room holds up to six since F-05
 const code = (await A.locator('.bigcode').innerText()).trim();
 check('host uses saved name', (await text(A)).includes('Tim'));
 
@@ -93,7 +93,7 @@ check('link: button says join', (await B.locator('[data-act="savename"]').innerT
 await B.screenshot({ path: `${OUT}/name-05-link-no-name.png` });
 await B.fill('#myname', 'Gast Ina');
 await B.click('[data-act="savename"]');
-try { await waitText(B, 'Spieler (2/2)'); check('link: in the room after one tap', true); } catch (e) { check('link: in the room after one tap', false, (await text(B)).slice(0, 200)); }
+try { await waitText(B, 'Spieler (2/6)'); check('link: in the room after one tap', true); } catch (e) { check('link: in the room after one tap', false, (await text(B)).slice(0, 200)); }
 try { await waitText(A, 'Gast Ina'); check('host sees the guest name', true); } catch (e) { check('host sees the guest name', false); }
 await B.screenshot({ path: `${OUT}/name-06-link-joined.png` });
 

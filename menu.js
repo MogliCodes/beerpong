@@ -2,15 +2,24 @@
 // The host holds the shared state G and sends it to the guest after every change.
 // Networking: PeerJS (WebRTC data channel, public PeerJS broker for the handshake).
 // Test mode ?net=bc uses a BroadcastChannel so two tabs of one browser can play each other.
-// A room is either a duel (exactly two players) or a kiosk tour (Sub PRD F-01, 2 to 8 players).
+// A room is either a game room (mode 'duel', up to 6 players, the host picks the game, Sub PRD F-05)
+// or a kiosk tour (Sub PRD F-01, 2 to 8 players). Beer pong with two is the duel as before.
 import { Game } from './throw.js';
 import { ROUTE, GAMES } from './route.js';
 import * as Tour from './tour.js';
 import * as Scan from './scan.js';
+import * as Race from './race-load.js';
 
 const THROWS = 6;
 const PEER_PREFIX = 'wurfbp-';
-const MAX_PLAYERS = { duel: 2, tour: 8 };
+// Mode 'duel' keeps its name so rooms saved by older versions resume; it now means "game room".
+const MAX_PLAYERS = { duel: 6, tour: 8 };
+// Games a room can play (F-05, D-18). A third game adds a row here and its round handlers.
+const ROOM_GAMES = {
+  beerpong: { name: 'Beerpong', icon: '🏓' },
+  race: { name: 'Büdchenlauf', icon: '🏃' },
+};
+const COLORS = ['#f5a524', '#4fb3ff', '#e4513b', '#7ac36a', '#c08af5', '#ff7ab8'];
 
 const $ = (s) => document.querySelector(s);
 const app = $('#app');
@@ -31,14 +40,15 @@ const NAME_MAX = 16;
 const tidyName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim();
 let myName = tidyName(ls.get('name', ''));
 let G = null;                                    // shared room state, owned by the host
-const L = { mode: null, code: null, status: '', ui: {}, playRound: 0, doneHits: null, inGame: false, solo: false };
+const L = { mode: null, code: null, status: '', ui: {}, playRound: 0, doneHits: null, inGame: false, solo: false, stage: null, raceDone: null, soloResult: null };
+const POS = new Map();                           // race: dev -> last position, for the shadows (F-05)
 let pendingRender = false;
 // Set by build.sh (D-16); 'dev' when menu.js runs without the build.
 const APP_VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : 'dev';
 
 /* ---------- network ---------- */
 const USE_BC = Q.get('net') === 'bc';
-const NET = { peer: null, conns: new Map(), conn: null, bc: null, timer: null, reconnect: null };
+const NET = { peer: null, conns: new Map(), conn: null, bc: null, timer: null, reconnect: null, posTimer: null };
 function setStatus(s) {
   if (L.status === s) return;
   L.status = s;
@@ -47,13 +57,14 @@ function setStatus(s) {
 }
 function stIcon() { return { online: '🟢', noroom: '🔴', nolib: '🔴', full: '🔴', offline: '🔴' }[L.status] || '🟠'; }
 function netStop() {
-  clearTimeout(NET.timer);
+  clearTimeout(NET.timer); clearInterval(NET.posTimer);
   try { NET.peer && NET.peer.destroy(); } catch (e) { /* already gone */ }
   try { NET.bc && NET.bc.close(); } catch (e) { /* already gone */ }
-  NET.peer = null; NET.conn = null; NET.bc = null; NET.reconnect = null; NET.conns.clear();
+  NET.peer = null; NET.conn = null; NET.bc = null; NET.reconnect = null; NET.conns.clear(); NET.posTimer = null;
 }
 function netHost(code) {
   netStop();
+  NET.posTimer = setInterval(hostBroadcastPos, 200);
   if (USE_BC) {
     NET.bc = new BroadcastChannel(PEER_PREFIX + code);
     NET.bc.onmessage = (e) => { const m = e.data; if (m.to === 'host') hostRecv(m.from, m.msg, null); };
@@ -108,7 +119,16 @@ function hostRecv(dev, msg, conn) {
     hostAct(dev, { a: 'hello', name: msg.name });
     return;
   }
+  if (msg.t === 'pos') { if (isRace() && G.screen === 'play' && msg.round === G.round) POS.set(dev, Object.assign({}, msg.p, { t: performance.now() })); return; }
   if (msg.t === 'act') hostAct(dev, msg);
+}
+// Race positions go as small 'pos' messages five times a second, never through G (prototype design).
+function hostBroadcastPos() {
+  if (!G || !isRace() || G.screen !== 'play' || POS.size === 0) return;
+  const P = {};
+  POS.forEach((p, dev) => { P[dev] = { x: p.x, v: p.v, state: p.state, kiosk: p.kiosk, beers: p.beers }; });
+  hostSendAll({ t: 'pos', round: G.round, P });
+  pushGhosts();
 }
 function netJoin(code) {
   netStop();
@@ -154,6 +174,13 @@ function clientSend(msg) {
 function clientRecv(msg) {
   if (!msg) return;
   if (msg.t === 'full') { clearTimeout(NET.timer); L.fullMax = msg.max || 2; setStatus('full'); scheduleRender(); return; }
+  if (msg.t === 'pos') {
+    if (!G || msg.round !== G.round) return;
+    const now = performance.now();
+    for (const dev in msg.P) if (dev !== DEV) POS.set(dev, Object.assign({}, msg.P[dev], { t: now }));
+    pushGhosts();
+    return;
+  }
   if (msg.t !== 'state') return;
   if (NET.bc) { clearTimeout(NET.timer); setStatus('online'); }
   G = msg.G;
@@ -169,14 +196,21 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- host logic ---------- */
-function newG(code, name, mode) {
-  const g = { code, mode: mode || 'duel', rev: 0, round: 0, screen: 'lobby', players: [{ dev: DEV, name: cleanName(name), online: true }], scores: {} };
+function newG(code, name, mode, game) {
+  const g = { code, mode: mode || 'duel', rev: 0, round: 0, screen: 'lobby', players: [{ dev: DEV, name: cleanName(name), online: true, color: COLORS[0] }], scores: {} };
   if (g.mode === 'tour') g.tour = newTour();
+  else g.game = ROOM_GAMES[game] ? game : 'beerpong';
   return g;
 }
-// Rooms saved by an older version have no mode: they are duels.
+// Rooms saved by an older version have no mode: they are duels. No game: beer pong (D-18).
 const modeOf = () => (G && G.mode) || 'duel';
 const isTour = () => modeOf() === 'tour';
+const roomGame = () => (G && !isTour() && ROOM_GAMES[G.game] ? G.game : 'beerpong');
+const isRace = () => !!G && !isTour() && roomGame() === 'race';
+// Beer pong with three or more in a room: a round for all like at a tour kiosk (F-05, D-20).
+const isGroupBP = () => !!G && !isTour() && !isRace() && !!G.groupRound;
+function freeColor() { return COLORS.find((c) => !G.players.some((p) => p.color === c)) || COLORS[G.players.length % COLORS.length]; }
+const colorOf = (p) => p.color || COLORS[Math.max(0, G.players.indexOf(p)) % COLORS.length];
 function newTour() { return { route: ROUTE, cur: 0, tally: {}, log: [], pending: null }; }
 const curStation = () => (G && G.tour ? G.tour.route.stations[G.tour.cur] : null);
 function cleanName(n) { return (n || '').trim().slice(0, 16) || 'Gast'; }
@@ -188,8 +222,14 @@ function uniqueName(n, self) {
 function commit() { G.rev++; ls.set('hostG', G); hostSendAll({ t: 'state', G }); onState(); }
 function startRound() {
   G.round++; G.scores = {};
-  // A tour round has the players that are online when it starts; latecomers play from the next station.
-  G.players.filter((p) => !isTour() || p.online).forEach((p) => { G.scores[p.dev] = { throws: 0, hits: 0, done: false }; });
+  if (isRace()) { // F-05: same seed for everyone in the round, a new one per round
+    G.seed = (Math.random() * 2 ** 31) | 0; POS.clear();
+    G.players.filter((p) => p.online).forEach((p) => { G.scores[p.dev] = { done: false }; });
+    G.screen = 'play'; return;
+  }
+  if (!isTour()) G.groupRound = G.players.length > 2;
+  // A tour or group round has the players that are online when it starts; latecomers play the next one.
+  G.players.filter((p) => !(isTour() || G.groupRound) || p.online).forEach((p) => { G.scores[p.dev] = { throws: 0, hits: 0, done: false }; });
   G.screen = 'play';
 }
 function checkAllDone() {
@@ -198,18 +238,19 @@ function checkAllDone() {
 }
 function toResult() {
   G.screen = 'result';
-  if (isTour()) decideTour();
+  if (isTour()) G.tour.pending = decideLoser();
+  else if (isGroupBP()) G.group = decideLoser();
 }
 // BR-04, BR-05: fewest hits buys; a tie at the bottom is drawn at random.
-function decideTour() {
+function decideLoser() {
   const sc = G.players.filter((p) => G.scores[p.dev]).map((p) => {
     const s = G.scores[p.dev];
     return { dev: p.dev, name: p.name, hits: s.hits, gaveUp: !!s.gaveUp, left: !!s.left };
   }).sort((a, b) => b.hits - a.hits);
-  if (!sc.length) { G.tour.pending = null; return; }
+  if (!sc.length) return null;
   const min = sc[sc.length - 1].hits, tied = sc.filter((s) => s.hits === min);
   const loser = tied[Math.floor(Math.random() * tied.length)];
-  G.tour.pending = { scores: sc, loser: loser.dev, loserName: loser.name, tie: tied.length > 1 };
+  return { scores: sc, loser: loser.dev, loserName: loser.name, tie: tied.length > 1 };
 }
 function hostAct(dev, m) {
   const isHost = dev === DEV, P = G.players;
@@ -218,17 +259,22 @@ function hostAct(dev, m) {
   switch (m.a) {
     case 'hello':
       if (me) { me.online = true; if (m.name) me.name = uniqueName(m.name, me); }
-      else P.push({ dev, name: uniqueName(m.name), online: true });
+      else P.push({ dev, name: uniqueName(m.name), online: true, color: freeColor() });
       break;
     case 'offline': if (!me) return; me.online = false; break;
     case 'bye':
       if (!me || isHost) return;
       if (G.screen === 'play' && s) { s.done = true; s.left = true; me.online = false; checkAllDone(); }
-      else { G.players = P.filter((p) => p !== me); delete G.scores[dev]; if (!isTour()) G.screen = 'lobby'; }
+      // A duel without its opponent goes back to the lobby; a tour, race or group round keeps its screen.
+      else { G.players = P.filter((p) => p !== me); delete G.scores[dev]; if (!isTour() && !isRace() && !isGroupBP()) G.screen = 'lobby'; }
       break;
     case 'start': case 'again':
-      if (isTour() || !isHost || P.length !== 2 || G.screen === 'play') return;
+      if (isTour() || !isHost || G.screen === 'play') return;
+      if (isRace() ? !P.some((p) => p.online) : P.length < 2 || (P.length > 2 && P.filter((p) => p.online).length < 2)) return;
       startRound(); break;
+    case 'game': // F-05, D-18: host picks the game in the lobby
+      if (isTour() || !isHost || G.screen !== 'lobby' || !ROOM_GAMES[m.g] || G.game === m.g) return;
+      G.game = m.g; G.scores = {}; break;
     /* ---- tour (Sub PRD F-01) ---- */
     case 'tstart': case 'tagain':
       if (!isTour() || !isHost || P.filter((p) => p.online).length < 2) return;
@@ -253,11 +299,16 @@ function hostAct(dev, m) {
       s.throws = clamp(m.throws | 0, 0, THROWS); s.hits = clamp(m.hits | 0, 0, THROWS); break;
     case 'done':
       if (G.screen !== 'play' || !s || s.done || m.round !== G.round) return;
+      if (isRace()) {
+        const r = m.r || {};
+        Object.assign(s, { done: true, time: +r.time || 0, penalty: +r.penalty || 0, bonus: +r.bonus || 0, score: +r.score || 0, beers: r.beers | 0, hits: r.hits | 0, gaveUp: !!m.gaveUp });
+        checkAllDone(); break;
+      }
       s.hits = clamp(m.hits | 0, 0, THROWS); s.throws = m.gaveUp ? clamp(m.throws | 0, 0, THROWS) : THROWS;
       s.done = true; if (m.gaveUp) s.gaveUp = true;
       checkAllDone(); break;
     case 'force': if (!isHost || G.screen !== 'play') return; toResult(); break;
-    case 'lobby': if (!isHost) return; G.screen = 'lobby'; G.scores = {}; if (isTour()) G.tour = newTour(); break;
+    case 'lobby': if (!isHost) return; G.screen = 'lobby'; G.scores = {}; G.group = null; if (isTour()) G.tour = newTour(); break;
     default: return;
   }
   commit();
@@ -269,13 +320,13 @@ function act(m) {
 
 /* ---------- create, join, leave ---------- */
 function genCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[Math.floor(Math.random() * A.length)]; return s; }
-function startHost(resume, mode) {
+function startHost(resume, mode, game) {
   const saved = ls.get('hostG', null);
   if (resume && saved) {
     G = saved;
     G.players.forEach((p) => { p.online = p.dev === DEV; });
     if (G.screen === 'play') { G.screen = isTour() ? 'tour' : 'lobby'; G.scores = {}; }
-  } else G = newG(genCode(), myName, mode);
+  } else G = newG(genCode(), myName, mode, game);
   const me = G.players.find((p) => p.dev === DEV); if (me && myName) me.name = uniqueName(myName, me);
   L.mode = 'host'; L.code = G.code; L.playRound = G.round;
   netHost(G.code); commit();
@@ -301,9 +352,11 @@ function joinUrl() { return location.href.split('#')[0].split('?')[0] + '?r=' + 
 /* ---------- game orchestration ---------- */
 const myScore = () => (G && G.scores[DEV]) || null;
 const opponent = () => (G ? G.players.find((p) => p.dev !== DEV) : null);
-function showStage(on) { L.inGame = on; app.hidden = on; }
+function showStage(on) { L.inGame = on; app.hidden = on; if (!on) L.stage = null; else if (!L.stage) L.stage = 'bp'; }
 function endGame() {
-  if (L.inGame) Game.stop();
+  if (L.inGame) {
+    if (L.stage === 'race') { if (RG) RG.stop(); $('#rstage').hidden = true; Race.unlock(); } else Game.stop();
+  }
   showStage(false); L.solo = false; armAbort(false);
 }
 function startDuelGame() {
@@ -323,8 +376,8 @@ function startDuelGame() {
   updateOpponentInfo();
 }
 function updateOpponentInfo() {
-  if (!L.inGame || L.solo) return;
-  if (isTour()) {
+  if (!L.inGame || L.solo || L.stage !== 'bp') return;
+  if (isTour() || isGroupBP()) {
     Game.setInfo(G.players.filter((p) => p.dev !== DEV && G.scores[p.dev]).map((p) => p.name + ': ' + G.scores[p.dev].hits).join(' · '));
     return;
   }
@@ -335,6 +388,16 @@ function updateOpponentInfo() {
 function onState() {
   if (isTour()) tourOnState();
   const s = myScore();
+  if (isRace()) {
+    if (G.screen === 'play' && s && !s.done) {
+      if (L.playRound !== G.round) startRaceGame();
+      else if (L.raceDone && L.raceDone.round === G.round) act(Object.assign({ a: 'done' }, L.raceDone)); // resend after a reconnect
+      else if (!L.inGame) { L.playRound = 0; startRaceGame(); } // reloaded mid-race: run again from the start
+    } else if (L.inGame && !L.solo) endGame();
+    scheduleRender();
+    return;
+  }
+  if (L.inGame && L.stage === 'race' && !L.solo) endGame(); // game switched while a race stage was open
   if (G.screen === 'play' && s && !s.done) {
     if (L.playRound !== G.round) startDuelGame();
     else if (L.doneHits && L.doneHits.round === G.round) act(Object.assign({ a: 'done' }, L.doneHits)); // resend after a reconnect
@@ -400,6 +463,78 @@ function afterRender() {
   }
 }
 
+/* ---------- race game (Sub PRD F-05) ---------- */
+let RG = null; // the race game from race.js, once loaded
+function showRaceStage() {
+  L.stage = 'race'; showStage(true);
+  $('#rstage').hidden = false; $('#rloading').hidden = false;
+  Race.lockLandscape();
+}
+function withRace(run, fail) {
+  Race.load(APP_VERSION).then((g) => {
+    if (!RG) { RG = g; RG.onAbort = onRaceAbort; }
+    $('#rloading').hidden = true;
+    run(RG);
+  }).catch(fail);
+}
+function startRaceGame() {
+  const round = G.round, seed = G.seed, me = G.players.find((p) => p.dev === DEV);
+  L.playRound = round; L.raceDone = null; L.solo = false;
+  if (L.mode !== 'host') POS.clear();
+  showRaceStage();
+  withRace((g) => {
+    if (!L.inGame || L.stage !== 'race' || !G || G.round !== round || G.screen !== 'play') return;
+    g.start({
+      seed, color: me ? colorOf(me) : COLORS[0], name: myName,
+      onProgress(p) {
+        if (L.mode === 'host') POS.set(DEV, Object.assign({}, p, { t: performance.now() }));
+        else clientSend({ t: 'pos', round, p });
+      },
+      onDone(r) {
+        L.raceDone = { round, r };
+        endGame();
+        act({ a: 'done', round, r });
+        render();
+      },
+    });
+    pushGhosts();
+  }, () => {
+    // Could not load the game: count as given up so the round does not hang on this phone.
+    L.raceDone = { round, r: { time: 0, score: 0 }, gaveUp: true };
+    endGame(); L.ui.flash = 'Das Spiel konnte nicht geladen werden. Bist du online?';
+    act(Object.assign({ a: 'done' }, L.raceDone)); render();
+  });
+}
+function pushGhosts() {
+  if (!RG || !L.inGame || L.stage !== 'race' || L.solo || !G) return;
+  const list = [];
+  POS.forEach((p, dev) => {
+    if (dev === DEV) return;
+    const pl = G.players.find((x) => x.dev === dev);
+    if (pl) list.push({ dev, name: pl.name, color: colorOf(pl), x: p.x, v: p.v, t: p.t, state: p.state, beers: p.beers });
+  });
+  RG.setGhosts(list);
+}
+function startRaceSolo() {
+  L.solo = true; L.soloResult = null;
+  showRaceStage();
+  const seed = Q.has('seed') ? +Q.get('seed') : (Math.random() * 2 ** 31) | 0;
+  withRace((g) => {
+    if (!L.inGame || L.stage !== 'race') return;
+    g.setGhosts([]);
+    g.start({ seed, color: COLORS[0], name: myName, onDone(r) { L.soloResult = r; endGame(); render(); } });
+  }, () => { endGame(); L.ui.startErr = 'Das Spiel konnte nicht geladen werden. Bist du online?'; render(); });
+}
+function onRaceAbort() {
+  if (L.solo) { endGame(); render(); return; }
+  if (!L.abortArmed) { armAbort(true); return; }
+  const round = L.playRound;
+  L.raceDone = { round, r: { time: 0, score: 0 }, gaveUp: true };
+  endGame();
+  act(Object.assign({ a: 'done' }, L.raceDone));
+  render();
+}
+
 function startSolo() {
   L.solo = true;
   showStage(true);
@@ -411,6 +546,7 @@ function armAbort(on) {
   clearTimeout(abortTimer);
   L.abortArmed = on;
   $('#abort').textContent = on ? 'Aufgeben?' : '✕';
+  $('#rabort').textContent = on ? 'Aufgeben?' : '✕';
   if (on) abortTimer = setTimeout(() => armAbort(false), 3000);
 }
 Game.onAbort = () => {
@@ -431,11 +567,12 @@ document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender
 function render() {
   pendingRender = false;
   let h;
-  if (!L.mode) h = needName() ? vName() : vStart();
+  if (!L.mode) h = needName() ? vName() : L.soloResult ? vSoloResult() : vStart();
   else if (!G) h = topbar() + vConnecting();
   else if (isTour()) h = topbar() + ({ lobby: vTourLobby, tour: vTour, play: vPlay, result: vTourResult, end: vTourEnd }[G.screen] || vTourLobby)();
-  else h = topbar() + ({ lobby: vLobby, play: vPlay, result: vResult }[G.screen] || vLobby)();
-  const screen = L.mode ? (G ? G.screen : 'connecting') : needName() ? 'name' : 'start';
+  else if (isRace()) h = topbar() + ({ lobby: vLobby, play: vRacePlay, result: vRaceResult }[G.screen] || vLobby)();
+  else h = topbar() + ({ lobby: vLobby, play: vPlay, result: isGroupBP() ? vGroupResult : vResult }[G.screen] || vLobby)();
+  const screen = L.mode ? (G ? G.screen : 'connecting') : needName() ? 'name' : L.soloResult ? 'solo' : 'start';
   const keepScroll = L.ui.lastScreen === screen; L.ui.lastScreen = screen;
   const y = app.scrollTop;
   app.innerHTML = '<div class="wrap">' + h + '</div>';
@@ -494,6 +631,10 @@ function vStart() {
   <section class="card"><h2>Herausforderung annehmen</h2>
     <div class="row"><input id="jcode" class="code" maxlength="4" placeholder="CODE" value="${esc(r)}" autocomplete="off" autocapitalize="characters"><button data-act="join" style="background:var(--amber);color:#1a1006;font-weight:800;white-space:nowrap">Beitreten</button></div>
     ${scanHtml()}</section>
+  <section class="card"><h2>Büdchenlauf 🏃</h2>
+    <p class="note" style="margin-top:0">Ein Rennen über den Bürgersteig, das Handy quer. Bis zu ${MAX_PLAYERS.duel} Leute laufen dieselbe Strecke, jeder auf seinem Handy.</p>
+    <button class="big" data-act="racehost">Lauf starten</button>
+    <button class="ghost" data-act="racesolo">Alleine laufen</button></section>
   <section class="card"><h2>Büdchentour 🗺️</h2>
     <p class="note" style="margin-top:0">${esc(ROUTE.name)}: ${ROUTE.stations.length} Kioske. An jedem wird gespielt, wer verliert, gibt die Runde aus. Mit 2 bis ${MAX_PLAYERS.tour} Leuten.</p>
     <button class="big" data-act="tourhost">Büdchentour starten</button></section>
@@ -517,24 +658,43 @@ function vConnecting() {
   return `<div class="icon-xl">📡</div><h1 style="text-align:center">Verbinde …</h1><div class="wait">${t}</div>`;
 }
 function playerRows() {
-  return G.players.map((p, i) => `<div class="pl"><span class="dot ${p.online ? 'on' : ''}"></span><div class="nm"><b>${esc(p.name)}</b>${p.dev === DEV ? ' <small>(dieses Handy)</small>' : ''}${i === 0 ? ' <small>👑 Host</small>' : ''}</div></div>`).join('');
+  return G.players.map((p, i) => `<div class="pl">${isRace() ? `<span class="dot" style="background:${colorOf(p)};opacity:${p.online ? 1 : 0.35}"></span>` : `<span class="dot ${p.online ? 'on' : ''}"></span>`}<div class="nm"><b>${esc(p.name)}</b>${p.dev === DEV ? ' <small>(dieses Handy)</small>' : ''}${i === 0 ? ' <small>👑 Host</small>' : ''}</div></div>`).join('');
+}
+const RACE_RULES = `<ol class="rules">
+  <li>Du läufst von selbst. <b>Links halten</b> = ducken, <b>rechts tippen</b> = springen.</li>
+  <li>Weich Flaschen, Kotze, Scootern, Rasern und Schnorrern aus. Jeder Sturz kostet <b>+2 s</b>.</li>
+  <li>An jedem der <b>5 Büdchen</b> mindestens ein Bier. Jedes weitere: <b>−3 s</b>, aber du siehst doppelt und reagierst später.</li>
+  <li>Es wird mit jedem Meter schneller. Beste Wertung gewinnt.</li></ol>`;
+// Host picks the game in the lobby (F-05, D-18); guests see which one is chosen.
+function gameChoice(host) {
+  const cur = roomGame();
+  if (!host) return `<div class="note" style="margin:8px 0 0">Spiel: <b>${ROOM_GAMES[cur].icon} ${esc(ROOM_GAMES[cur].name)}</b></div>`;
+  return `<section class="card"><h2>Spiel</h2><div class="gsel">${Object.keys(ROOM_GAMES).map((k) => `<button data-act="game" data-g="${k}" class="${k === cur ? 'on' : ''}" aria-pressed="${k === cur}">${ROOM_GAMES[k].icon} ${esc(ROOM_GAMES[k].name)}</button>`).join('')}</div></section>`;
 }
 function vLobby() {
-  const host = L.mode === 'host', P = G.players, o = opponent();
+  const host = L.mode === 'host', P = G.players, o = opponent(), race = isRace();
   const qr = host ? qrSvg(joinUrl()) : '';
-  const ready = P.length === 2 && o && o.online;
+  const online = P.filter((p) => p.online).length, group = !race && P.length > 2;
+  const ready = race ? online >= 1 : group ? online >= 2 : P.length === 2 && o && o.online;
+  const what = race ? 'den Lauf' : group ? 'die Runde' : 'das Duell';
+  const btn = race ? 'Lauf starten 🍺' : group ? 'Beerpong starten 🍺' : 'Duell starten 🍺';
+  const note = race ? (P.length < 2 ? 'Du kannst auch allein starten. Wer später kommt, läuft die nächste Runde mit.' : 'Alle laufen dieselbe Strecke. Handy quer halten.')
+    : group ? (ready ? 'Alle werfen 6 Mal. Wer am wenigsten trifft, gibt einen aus.' : 'Mindestens 2 Mitspieler, die gerade verbunden sind.')
+    : ready ? '' : P.length < 2 ? 'Warte auf deinen Gegner …' : esc(o.name) + ' ist gerade nicht verbunden.';
   return `
   <h1>Lobby</h1>
-  ${host ? `<section class="card qr"><h2 style="margin:0">Gegner einladen</h2>${qr ? `<div class="box">${qr}</div>` : ''}<div class="bigcode">${esc(G.code)}</div>
+  ${host ? `<section class="card qr"><h2 style="margin:0">${race || group ? 'Leute einladen' : 'Gegner einladen'}</h2>${qr ? `<div class="box">${qr}</div>` : ''}<div class="bigcode">${esc(G.code)}</div>
     <div class="note" style="text-align:center">QR-Code scannen oder Code eingeben</div>
     <div class="row" style="width:100%"><button class="ghost" style="margin:0" data-act="copy">${L.ui.copied ? '✅ Kopiert' : '🔗 Link kopieren'}</button>${navigator.share ? '<button class="ghost" style="margin:0" data-act="share">📤 Teilen</button>' : ''}</div></section>` : ''}
-  <section class="card"><h2>Spieler (${P.length}/2)</h2>${playerRows()}</section>
-  ${host ? `<button class="big" data-act="start" ${ready ? '' : 'disabled'}>Duell starten 🍺</button>
-    ${ready ? '' : `<p class="note">${P.length < 2 ? 'Warte auf deinen Gegner …' : esc(o.name) + ' ist gerade nicht verbunden.'}</p>`}`
-    : `<div class="wait">⏳ Warte, bis ${esc(P[0].name)} das Duell startet …</div>`}`;
+  ${gameChoice(host)}
+  <section class="card"><h2>Spieler (${P.length}/${MAX_PLAYERS.duel})</h2>${playerRows()}</section>
+  ${race ? `<section class="card">${RACE_RULES}</section>` : ''}
+  ${host ? `<button class="big" data-act="start" ${ready ? '' : 'disabled'}>${btn}</button>
+    ${note ? `<p class="note">${note}</p>` : ''}`
+    : `<div class="wait">⏳ Warte, bis ${esc(P[0].name)} ${what} startet …${race ? ' Handy schon mal quer halten.' : ''}</div>`}`;
 }
 function scoreRows(loserDev) {
-  return G.players.filter((p) => !isTour() || G.scores[p.dev]).map((p) => {
+  return G.players.filter((p) => !(isTour() || isGroupBP()) || G.scores[p.dev]).map((p) => {
     const s = G.scores[p.dev] || { throws: 0, hits: 0 };
     const txt = s.done ? `${s.hits} Treffer${s.gaveUp ? ' (aufgegeben)' : s.left ? ' (weg)' : ''}` : `<span class="note">⏳ ${s.hits} Treffer · Wurf ${s.throws}/${THROWS}</span>`;
     return `<div class="rank ${p.dev === loserDev ? 'lose' : ''}"><span>${esc(p.name)}${p.dev === DEV ? ' <small class="note">(du)</small>' : ''}</span><b>${txt}</b></div>`;
@@ -546,7 +706,7 @@ function vPlay() {
   ${isTour() ? `<div class="progress">${esc(curStation().name)} · Station ${G.tour.cur + 1}/${G.tour.route.stations.length}</div>` : ''}
   <div class="icon-xl">🏓</div><h1 style="text-align:center">${s ? 'Fertig!' : 'Gleich weiter'}</h1>
   <p class="sub" style="text-align:center">Du hast ${s ? s.hits : 0} von ${THROWS} getroffen.</p>
-  ${isTour() && !s ? `<div class="wait">⏳ Hier läuft gerade eine Runde. Du spielst ab der nächsten Station mit.</div>` : `<div class="wait">⏳ Warte auf ${isTour() ? 'die anderen' : esc(o ? o.name : 'deinen Gegner')} …</div>`}
+  ${isTour() && !s ? `<div class="wait">⏳ Hier läuft gerade eine Runde. Du spielst ab der nächsten Station mit.</div>` : isGroupBP() && !s ? '<div class="wait">⏳ Hier läuft gerade eine Runde. Du spielst die nächste mit.</div>' : `<div class="wait">⏳ Warte auf ${isTour() || isGroupBP() ? 'die anderen' : esc(o ? o.name : 'deinen Gegner')} …</div>`}
   <section class="card"><h2>Stand</h2>${scoreRows(null)}</section>
   ${host ? `<button class="ghost" data-act="force">Jetzt auswerten</button>${isTour() ? '' : '<button class="ghost" data-act="lobby">Duell abbrechen</button>'}` : ''}`;
 }
@@ -561,8 +721,77 @@ function vResult() {
     <div class="disp">${tie ? 'Unentschieden!' : iLost ? 'Du gibst<br>einen aus!' : esc(loser.name) + '<br>gibt einen aus!'}</div>
     ${tie ? '<p class="note" style="margin:10px 0 0">Gleich viele Treffer. Das schreit nach einer Revanche.</p>' : ''}</div>
   <section class="card"><h2>Ergebnis</h2>${scoreRows(loser ? loser.dev : null)}</section>
-  ${host ? `<button class="big" data-act="again" ${P.length === 2 ? '' : 'disabled'}>Revanche 🍺</button><button class="ghost" data-act="lobby">Zur Lobby</button>`
+  ${host ? `<button class="big" data-act="again" ${P.length >= 2 ? '' : 'disabled'}>Revanche 🍺</button><button class="ghost" data-act="lobby">Zur Lobby</button>`
     : `<div class="wait">⏳ ${esc(P[0].name)} kann eine Revanche starten …</div>`}`;
+}
+
+/* ---------- beer pong for three or more in a room (F-05, D-20) ---------- */
+function vGroupResult() {
+  const R = G.group, host = L.mode === 'host';
+  const back = host ? '<button class="big" data-act="again">Nochmal 🍺</button><button class="ghost" data-act="lobby">Zur Lobby</button>'
+    : `<div class="wait">⏳ ${esc(G.players[0].name)} kann eine neue Runde starten …</div>`;
+  if (!R) return `<div class="wait">Keine Ergebnisse.</div>${back}`;
+  const mine = R.loser === DEV;
+  return `
+  <div class="loser"><div style="font-size:54px">🍺</div><div class="disp">${mine ? 'Du gibst<br>einen aus!' : esc(R.loserName) + '<br>gibt einen aus!'}</div>
+    ${R.tie ? '<p class="note" style="margin:10px 0 0">Gleichstand ganz unten. Der Kronkorken hat entschieden.</p>' : ''}</div>
+  <section class="card"><h2>Ergebnis</h2>${R.scores.map((x, i) => `<div class="rank ${x.dev === R.loser ? 'lose' : ''}"><span>${i + 1}. ${esc(x.name)}${x.dev === DEV ? ' <small class="note">(du)</small>' : ''}</span><b>${x.hits} Treffer${x.gaveUp ? ' (aufgegeben)' : x.left ? ' (weg)' : ''}</b></div>`).join('')}</section>
+  ${back}`;
+}
+
+/* ---------- race views (F-05), texts from the prototype ---------- */
+function fmtT(t) {
+  const m = Math.floor(t / 60), x = t - m * 60;
+  return m + ':' + (x < 10 ? '0' : '') + x.toFixed(1).replace('.', ',');
+}
+function raceRanked() {
+  const rows = G.players.filter((p) => G.scores[p.dev]).map((p) => ({ p, s: G.scores[p.dev], pos: POS.get(p.dev) }));
+  const ok = (r) => r.s.done && !r.s.gaveUp && !r.s.left;
+  return { fin: rows.filter(ok).sort((a, b) => a.s.score - b.s.score), rest: rows.filter((r) => !ok(r)) };
+}
+function raceRows() {
+  const { fin, rest } = raceRanked();
+  const row = (r, i) => {
+    const s = r.s; let right, sub;
+    if (s.done && !s.gaveUp && !s.left) { right = fmtT(Math.max(0, s.score)); sub = `${fmtT(s.time)} · ${s.hits} Stürze +${s.penalty} s · ${s.beers} Bier −${s.bonus} s`; }
+    else if (s.gaveUp || s.left) { right = '–'; sub = s.left ? 'weg' : 'aufgegeben'; }
+    else { right = '⏳'; sub = r.pos ? (r.pos.state === 'kiosk' ? `trinkt an Büdchen ${r.pos.kiosk + 1}` : `unterwegs zu Büdchen ${r.pos.kiosk + 1}`) : 'unterwegs'; }
+    return `<div class="rank rrank ${r.p.dev === DEV ? 'mine' : ''}"><span class="pos">${i == null ? '' : i + 1 + '.'}</span><span class="dot" style="background:${colorOf(r.p)}"></span>
+      <span class="nm">${esc(r.p.name)}${r.p.dev === DEV ? ' (du)' : ''}<small>${sub}</small></span><b>${right}</b></div>`;
+  };
+  return fin.map((r, i) => row(r, i)).join('') + rest.map((r) => row(r, null)).join('');
+}
+function vRacePlay() {
+  const host = L.mode === 'host', s = myScore();
+  return `
+  ${s ? `<div class="icon-xl">${s.gaveUp ? '🏳️' : '🏁'}</div><h1 style="text-align:center">${s.gaveUp ? 'Aufgegeben' : 'Im Ziel!'}</h1><div class="wait">⏳ Warte auf die anderen …</div>`
+    : '<div class="icon-xl">🏃</div><div class="wait">⏳ Hier läuft gerade ein Lauf. Du läufst die nächste Runde mit.</div>'}
+  <section class="card"><h2>Zwischenstand</h2>${raceRows()}</section>
+  ${host ? '<button class="ghost" data-act="force">Jetzt auswerten</button><button class="ghost" data-act="lobby">Lauf abbrechen</button>' : ''}`;
+}
+function vRaceResult() {
+  const host = L.mode === 'host', { fin } = raceRanked();
+  const win = fin[0], lastP = fin.length > 1 ? fin[fin.length - 1] : null, iWon = win && win.p.dev === DEV;
+  return `
+  <div class="loser"><div style="font-size:54px">${win ? '🏆' : '🤷'}</div>
+    <div class="disp">${win ? (iWon ? 'Du hast<br>gewonnen!' : esc(win.p.name) + '<br>gewinnt!') : 'Keiner im Ziel'}</div>
+    ${lastP ? `<p class="note" style="margin:10px 0 0">${lastP.p.dev === DEV ? 'Du bist Letzter und gibst die nächste Runde aus.' : esc(lastP.p.name) + ' ist Letzter und gibt die nächste Runde aus.'}</p>` : ''}</div>
+  <section class="card"><h2>Rangfolge</h2>${raceRows()}</section>
+  ${host ? '<button class="big" data-act="again">Nochmal 🍺</button><button class="ghost" data-act="lobby">Zur Lobby</button>'
+    : `<div class="wait">⏳ ${esc(G.players[0].name)} kann einen neuen Lauf starten …</div>`}`;
+}
+function vSoloResult() {
+  const r = L.soloResult;
+  return `
+  <div class="loser"><div style="font-size:54px">🍺</div><div class="disp">Lauf geschafft!</div>
+    <p class="note" style="margin:10px 0 0">Wertung ${fmtT(Math.max(0, r.score))}</p></div>
+  <section class="card"><h2>Dein Lauf</h2>
+    <div class="rank"><span class="nm">Laufzeit</span><b>${fmtT(r.time)}</b></div>
+    <div class="rank"><span class="nm">Stürze (${r.hits})</span><b>+${r.penalty} s</b></div>
+    <div class="rank"><span class="nm">Bier (${r.beers})</span><b>−${r.bonus} s</b></div>
+    <div class="rank"><span class="nm"><b>Wertung</b></span><b>${fmtT(Math.max(0, r.score))}</b></div></section>
+  <button class="big" data-act="racesolo">Nochmal laufen</button>
+  <button class="ghost" data-act="home">Zum Start</button>`;
 }
 
 /* ---------- tour views (Sub PRD F-01) ---------- */
@@ -658,6 +887,12 @@ app.addEventListener('click', (e) => {
     case 'cancelname': L.ui.editName = false; L.ui.nameErr = ''; L.ui.nameDraft = null; render(); return;
     case 'host': startHost(false); return;
     case 'tourhost': startHost(false, 'tour'); return;
+    case 'racehost': startHost(false, 'duel', 'race'); return;
+    case 'racesolo': L.soloResult = null; startRaceSolo(); return;
+    case 'home': L.soloResult = null; render(); return;
+    case 'game':
+      if (!act({ a: 'game', g: b.dataset.g })) { L.ui.flash = 'Keine Verbindung. Kurz warten …'; render(); }
+      return;
     case 'notify': Tour.askNotify().then(() => render()); return;
     case 'fake': { const st = curStation(); if (st) Tour.fakeAt(st); return; }
     case 'arrive':
@@ -711,7 +946,7 @@ const RETRY_MS = 15 * 60 * 1000;
 const UPD = { remote: null, busy: false };
 function inMenu() {
   const j = $('#jcode'); // a typed room code would be lost
-  return !L.mode && !L.inGame && !needName() && !document.getElementById('scanner') && !isTyping() && !(j && j.value && j.value !== j.defaultValue);
+  return !L.mode && !L.inGame && !L.soloResult && !needName() && !document.getElementById('scanner') && !isTyping() && !(j && j.value && j.value !== j.defaultValue);
 }
 function checkVersion() {
   if (location.protocol === 'file:' || UPD.busy) return;
@@ -756,5 +991,9 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pageshow', (e) => { if (e.persisted) checkVersion(); }); // back from the page cache
 checkVersion();
 
-if (!Q.has('demo') && !Q.has('solo')) render();
+// Test access for the race checks, same shape as in the prototype (window.__bt): game, local state, room state, positions.
+window.__bt = { get Game() { return RG; }, L, get G() { return G; }, POS };
+// ?race=1 starts the run alone straight away (F-05, D-24); race.js reads its own test parameters.
+if (Q.has('race')) startRaceSolo();
+else if (!Q.has('demo') && !Q.has('solo')) render();
 else showStage(true), (L.solo = true);
